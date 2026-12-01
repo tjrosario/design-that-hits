@@ -21,14 +21,14 @@ import type { Listing } from "@/types/etsy";
 /**
  * The longest line a card can hold.
  *
- * Three lines of prose under a name that can itself run to three, inside a band that is
- * 45% of the frame on the tightest layout. Past this the sentence either crowds the name
- * or reads as a paragraph, which is not what a story card is for.
+ * Three lines of prose under a name that can itself run to four. The band grows to hold
+ * them, so the cost of a longer line is the photo it covers, not a clipped sentence. Past
+ * this it either crowds the name or reads as a paragraph, which a story card is not for.
  */
 const MAX_CHARS = 150;
 
 export interface LineOptions {
-  /** Overrides the card's band. A caption has a paragraph, not 45% of a frame. */
+  /** Overrides the card's band. A caption has room for a paragraph; a card does not. */
   maxChars?: number;
   /**
    * Whether the sentence has to use the word design, pattern, print and so on.

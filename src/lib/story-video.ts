@@ -253,7 +253,8 @@ function graph(
   height: number,
   box: { height: number; top: number }
 ): string {
-  /* Every overlay is offset by the band's own top, because each layer was cropped to it. */
+  /* Every overlay is offset by the crop box's top, because each layer was cropped to it.
+     The band is drawn lower inside that box; the transparent rows above it cost nothing. */
   const place = (x: string, y: string, ease: number, at: number) =>
     `x='${x}*${settle(ease, at)}':y='${box.top}+${y}*${settle(ease, at)}':format=yuv420`;
 

@@ -55,7 +55,7 @@ export interface StoryOptions {
  * puts something in the top eighth. Text inside those bands is text nobody reads.
  */
 const STORY_TOP_SAFE = 0.1;
-const STORY_BOTTOM_SAFE = 0.2;
+export const STORY_BOTTOM_SAFE = 0.2;
 
 /**
  * The photo's share of the frame in the two stacked layouts.
@@ -72,31 +72,25 @@ const PHOTO_SHARE: Record<"panel" | "frame", { story: number; square: number }> 
 };
 
 /**
- * How much of the frame the text band takes in the two full-bleed layouts.
+ * The tallest a full-bleed band can get, as a share of the frame.
  *
- * `banner` is opaque, so it is kept to the smallest band the copy fits in: every pixel of
- * it is a pixel of the design nobody sees. `edge` is a gradient that is still transparent
- * where it starts, so it needs the height to fade over.
+ * Nothing is drawn to this height: a band is as tall as its own words. This is only the
+ * box the video crops its text layers to, so it has to clear the longest name the catalog
+ * can produce, which is four lines of Fredoka over three lines of detail.
  */
-const BAND_SHARE: Record<"banner" | "edge", { story: number; square: number }> = {
-  banner: { story: 0.45, square: 0.52 },
-  edge: { story: 0.6, square: 0.62 },
-};
+const BAND_BOUND = 0.68;
 
 /**
- * The band a full-bleed layout draws its words in, as a height and a distance from the top.
+ * The box a full-bleed layout's words are guaranteed to fall inside, not the band itself.
  *
- * Exported because the video crops each text layer to this box before compositing it.
- * Looping a full 1080x1920 RGBA layer through ffmpeg costs about three times what the
- * band alone does, and nothing outside the band is ever drawn.
+ * Exported because the video crops each text layer to it before compositing it. Looping a
+ * full 1080x1920 RGBA layer through ffmpeg costs about three times what this strip does,
+ * and a band only ever draws in the lower part of it. `story-kit.test.ts` renders the
+ * longest name there is and holds the band inside it.
  */
 export function bandBox(layout: Layout, width: number, height: number) {
   if (layout === "panel" || layout === "frame") return null;
-  const share = BAND_SHARE[layout][height > width ? "story" : "square"];
-  /* A little past the band, so a name that fills it is not clipped at the top. 8%, not
-     6%: the eyebrow is a pill now, which stands ~30px taller than the bare line it
-     replaced, and a four-line name in Fredoka reached past the old margin. */
-  const box = Math.min(height, Math.round(height * share) + Math.round(height * 0.08));
+  const box = Math.min(height, Math.round(height * BAND_BOUND));
   return { height: box, top: height - box };
 }
 
@@ -112,26 +106,27 @@ const RIBBON_SEGMENTS = 18;
 const RIBBON_HEIGHT = 14;
 
 /**
- * Where the ribbon goes, or null for the two layouts with no seam to mark.
- *
- * It ends where the words begin rather than starting there, so the band can never paint
- * over it and the eyebrow, which overruns the band's top edge on about a quarter of the
- * catalog's titles, lands on the ribbon rather than under a stripe through its middle.
- * Exported because `story-kit.test.ts` holds it clear of the band.
+ * What every drawn length is scaled by: the format's width, opened up on the taller
+ * canvas. One definition, so retuning a story's type cannot leave the ribbon behind.
  */
-export function seamTop(layout: Layout, width: number, height: number): number | null {
-  const story = height > width;
-  if (layout === "banner") return height - Math.round(height * BAND_SHARE.banner[story ? "story" : "square"]);
-  if (layout === "panel") return Math.round(height * PHOTO_SHARE.panel[story ? "story" : "square"]);
-  // `edge` fades into the photo and `frame` floats above a wash: neither has an edge.
-  return null;
+function formatScale(width: number, height: number): number {
+  return (width / 1080) * (height > width ? 1.12 : 1);
 }
 
-export function ribbonBox(layout: Layout, width: number, height: number) {
-  const seam = seamTop(layout, width, height);
-  if (seam === null) return null;
-  const thickness = Math.round(RIBBON_HEIGHT * (width / 1080) * (height > width ? 1.12 : 1));
-  return { top: seam - thickness, height: thickness };
+/**
+ * The layouts whose words meet the photo on a hard edge, which the ribbon marks.
+ *
+ * `edge` fades into the photo and `frame` floats above a wash, so neither has one. The
+ * ribbon is drawn as the first row of the words themselves, so it lands on that edge
+ * without a second copy of the band's geometry that could fall out of step with it.
+ */
+export function hasRibbon(layout: Layout): boolean {
+  return layout === "banner" || layout === "panel";
+}
+
+/** How thick the ribbon is drawn, once the format has scaled it. */
+export function ribbonThickness(width: number, height: number): number {
+  return Math.round(RIBBON_HEIGHT * formatScale(width, height));
 }
 
 export async function storyImage(
@@ -142,22 +137,24 @@ export async function storyImage(
   const kit = kitFor(palette);
   const story = height > width;
   // Type is sized off the width both formats share, then opened up on the taller canvas.
-  const k = (width / 1080) * (story ? 1.12 : 1);
+  const k = formatScale(width, height);
   const px = (n: number) => Math.round(n * k);
 
   const shown = (p: Part) => (part && part !== p ? 0 : 1);
   const paint = shown("wash") === 1;
 
   const side = px(76);
-  const bottom = story ? Math.round(height * STORY_BOTTOM_SAFE) : px(64);
+  /* Space the full-bleed band sits ABOVE rather than paints over. Spent as padding it
+     was a fifth of every story card covered for nothing. */
+  const reserve = story ? Math.round(height * STORY_BOTTOM_SAFE) : px(64);
   const top = story ? Math.round(height * STORY_TOP_SAFE) : px(56);
   const stacked = layout === "panel" || layout === "frame";
   const photoHeight = stacked
     ? Math.round(height * PHOTO_SHARE[layout][story ? "story" : "square"])
     : height;
-  const bandHeight = stacked
-    ? 0
-    : Math.round(height * BAND_SHARE[layout][story ? "story" : "square"]);
+  // A band floats clear of the reserve on a story, where a phone's UI sits in it.
+  const floating = !stacked && story;
+  const bottom = floating ? px(64) : reserve;
 
   /* `cover` on a wide or square shot crops its edges, which are margin on a flat-lay;
      `contain` on a tall one keeps the whole product. The pin route reasons this out at
@@ -285,7 +282,9 @@ export async function storyImage(
       ? { background: paint ? kit.canvas : "transparent" }
       : layout === "edge" && paint
         ? {
-            backgroundImage: `linear-gradient(to top, ${kit.canvas} 0%, ${kit.canvas}F2 50%, ${kit.canvas}00 100%)`,
+            backgroundImage: floating
+              ? `linear-gradient(to top, ${kit.canvas}00 0%, ${kit.canvas}F2 8%, ${kit.canvas}F2 88%, ${kit.canvas}00 100%)`
+              : `linear-gradient(to top, ${kit.canvas} 0%, ${kit.canvas}F2 50%, ${kit.canvas}00 100%)`,
           }
         // Left out rather than set to undefined: satori reads every declared style value
         // and an explicit undefined throws while parsing it.
@@ -335,59 +334,56 @@ export async function storyImage(
     </div>
   );
 
-  const words = (
-    <div
-      key="words"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "flex-end",
-        padding: `${px(40)}px ${side}px ${bottom}px`,
-        // Stacked: take whatever the photo left, so the words can never print over it.
-        // Full-bleed: lay a band of a fixed share over the bottom of the photo.
-        ...(stacked
-          ? { flexGrow: 1 }
-          : { position: "absolute", left: 0, bottom: 0, width, height: bandHeight }),
-        ...band,
-      }}
-    >
-      {text}
-    </div>
-  );
-
   /*
-    The seam between the photo and the words, where the two layouts that have a hard edge
-    get a band of ribbon. `edge` fades into the photo and `frame` floats above a wash, so
-    neither has an edge to put one on. It belongs to the `wash` part, which is the layer
-    an animated story composites under its text, and it is drawn before the words for the
-    same reason: the two outputs then agree about which is on top.
+    The seam between the photo and the words, drawn as the first row of the words rather
+    than as a layer placed at a share of the frame. It is laid out in every part render and
+    coloured only in the `wash` one, so the band an animated story's four layers measure
+    themselves against is the same height in all of them.
   */
-  const box = ribbonBox(layout, width, height);
+  const thickness = hasRibbon(layout) ? px(RIBBON_HEIGHT) : 0;
   const ribbonColors = ribbonFor(kit);
-  const ribbon = box && paint && (
-    <div
-      key="ribbon"
-      style={{
-        position: "absolute",
-        top: box.top,
-        left: 0,
-        width,
-        height: box.height,
-        display: "flex",
-        overflow: "hidden",
-      }}
-    >
+  const ribbon = (
+    <div key="ribbon" style={{ display: "flex", width, height: thickness, overflow: "hidden" }}>
       {Array.from({ length: RIBBON_SEGMENTS }, (_, i) => (
         <div
           key={i}
           style={{
             display: "flex",
             width: width / RIBBON_SEGMENTS,
-            height: box.height,
-            background: ribbonColors[i % ribbonColors.length],
+            height: thickness,
+            background: paint ? ribbonColors[i % ribbonColors.length] : "transparent",
           }}
         />
       ))}
+    </div>
+  );
+
+  const words = (
+    <div
+      key="words"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        // Stacked: take whatever the photo left, so the words can never print over it.
+        // Full-bleed: a band as tall as its own words, held clear of the story reserve.
+        ...(stacked
+          ? { flexGrow: 1 }
+          : { position: "absolute" as const, left: 0, bottom: floating ? reserve : 0, width }),
+        ...band,
+      }}
+    >
+      {ribbon}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "flex-end",
+          flexGrow: 1,
+          padding: `${px(40)}px ${side}px ${bottom}px`,
+        }}
+      >
+        {text}
+      </div>
     </div>
   );
 
@@ -407,9 +403,6 @@ export async function storyImage(
         {wash}
         {spacer}
         {photoLayer}
-        {/* Before the words: an eyebrow that overruns the band sits on the ribbon, which
-            is the order the video composites its layers in. */}
-        {ribbon}
         {words}
       </div>
     ),
