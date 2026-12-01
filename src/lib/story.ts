@@ -62,7 +62,7 @@ const STACKED_LAYOUTS = ["panel", "frame"] as const;
 export type Part = "wash" | "eyebrow" | "title" | "details";
 
 /** Part of every image's version hash. Bump it whenever the drawing changes, so caches refresh. */
-export const STORY_DESIGN = "s6";
+export const STORY_DESIGN = "s7";
 
 export const platforms = ["tiktok", "instagram"] as const;
 export type Platform = (typeof platforms)[number];
