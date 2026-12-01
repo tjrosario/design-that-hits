@@ -58,7 +58,12 @@ const STORY_TOP_SAFE = 0.1;
 export const STORY_BOTTOM_SAFE = 0.2;
 
 /**
- * The photo's share of the frame in the two stacked layouts.
+ * The most of the frame the photo takes in the two stacked layouts.
+ *
+ * A maximum, not a fixed share: the photo yields some of it when the words need more than
+ * what is left, which on the longest copy the catalog can produce takes `panel` down to
+ * about 77% of this. That bound holds only while `MAX_CHARS` in `design-line.ts` and
+ * `MAX_NAME_CHARS` in `pinterest.ts` do; raise either and the photo gives up more.
  *
  * These lay out in normal flow rather than absolutely, so the text block takes whatever
  * is left and a long product name can never print over the photo. An absolutely placed
@@ -70,6 +75,17 @@ const PHOTO_SHARE: Record<"panel" | "frame", { story: number; square: number }> 
   // gives back what the text block needs rather than cropping to a letterbox strip.
   frame: { story: 0.46, square: 0.52 },
 };
+
+/**
+ * How landscape a photo has to be for a stacked layout to crop it rather than contain it.
+ *
+ * `cover` crops vertically whenever the photo is less wide than its box, and a stacked box
+ * grows wider as it yields room to the words: `panel`'s reaches 1.31 on the longest copy
+ * the catalog can produce. Only a clearly landscape shot stays wide enough to escape that,
+ * so anything squarer is contained. It costs almost nothing where it bites: on the 1:1
+ * shots that are most of the catalog, contain and cover differ by six pixels at full size.
+ */
+const LANDSCAPE = 1.3;
 
 /**
  * The tallest a full-bleed band can get, as a share of the frame.
@@ -156,15 +172,23 @@ export async function storyImage(
   const floating = !stacked && story;
   const bottom = floating ? px(64) : reserve;
 
-  /* `cover` on a wide or square shot crops its edges, which are margin on a flat-lay;
-     `contain` on a tall one keeps the whole product. The pin route reasons this out at
-     length and this reuses its conclusion. */
-  const fit = photo && photo.height > photo.width ? "contain" : "cover";
+  /* `cover` on a landscape shot crops its edges, which are margin on a flat-lay;
+     `contain` keeps the whole product. A full-bleed box never changes shape, so only a
+     taller-than-wide photo needs containing there; a stacked one does, hence `LANDSCAPE`. */
+  const shape = photo ? photo.width / photo.height : 1;
+  const fit = shape < (stacked ? LANDSCAPE : 1) ? "contain" : "cover";
 
   const photoWidth = layout === "frame" ? width - side * 2 : width;
   const photoImg = photo ? (
     // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-    <img src={photo.dataUrl} width={photoWidth} height={photoHeight} style={{ objectFit: fit }} />
+    <img
+      src={photo.dataUrl}
+      width={photoWidth}
+      height={photoHeight}
+      // Follows the height its box ends up with, so a box that yielded room to the words
+      // scales the photo instead of cropping it. The width already matches its box.
+      style={{ objectFit: fit, height: "100%" }}
+    />
   ) : null;
 
   /*
@@ -326,7 +350,9 @@ export async function storyImage(
         height: photoHeight,
         borderRadius: layout === "frame" ? px(28) : 0,
         ...(stacked
-          ? { marginLeft: layout === "frame" ? side : 0 }
+          /* The photo yields when the words need more than their share. Yoga defaults
+             `flexShrink` to 0, so without this the words overflowed into the reserve. */
+          ? { marginLeft: layout === "frame" ? side : 0, flexShrink: 1 }
           : { position: "absolute", top: 0, left: 0 }),
       }}
     >

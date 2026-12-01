@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { STORY_BOTTOM_SAFE, bandBox, hasRibbon, ribbonThickness, storyImage } from "@/lib/story-image";
+import {
+  STORY_BOTTOM_SAFE,
+  bandBox,
+  hasRibbon,
+  ribbonThickness,
+  storyImage,
+} from "@/lib/story-image";
 import { LAYOUTS, STORY_FORMATS, type Layout, type Part } from "@/lib/story";
 import { KIT_IDS, kitFor, ribbonFor } from "@/lib/story-kit";
 import { STORY_PALETTES, STORY_TEXT } from "@/lib/story-palette";
@@ -132,13 +138,67 @@ describe("the band, as drawn", () => {
     "The ornate keys, candlelit mansions, black roses, ravens, and vintage illustration " +
     "style give this pattern a sophisticated Victorian gothic aesthetic.";
 
-  /** A stand-in for the product shot, which the stacked layouts lay their words under. */
+  /**
+   * A stand-in for the product shot, banded red along its top edge and blue along its
+   * bottom, so a photo that got cropped rather than scaled shows up as a missing band.
+   */
   async function photo(w: number, h: number) {
-    const png = await sharp({ create: { width: w, height: h, channels: 3, background: "#777777" } })
+    const band = Math.round(h * 0.06);
+    const edge = (background: string) => ({
+      input: { create: { width: w, height: band, channels: 3 as const, background } },
+      left: 0,
+    });
+    const png = await sharp({ create: { width: w, height: h, channels: 3 as const, background: "#777777" } })
+      .composite([
+        { ...edge("#FF0000"), top: 0 },
+        { ...edge("#0000FF"), top: h - band },
+      ])
       .png()
       .toBuffer();
     return { dataUrl: `data:image/png;base64,${png.toString("base64")}`, width: w, height: h };
   }
+
+  type Shot = Awaited<ReturnType<typeof photo>>;
+
+  /** Where the banded stand-in actually landed, read off its two edge bands. */
+  async function photoBox(buf: Buffer) {
+    const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const is = (i: number, want: [number, number, number]) =>
+      want.every((c, k) => (c > 128 ? data[i + k] > 180 : data[i + k] < 70));
+    let top = -1;
+    let bot = -1;
+    let left = info.width;
+    let right = -1;
+    let red = 0;
+    let blue = 0;
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        const i = (y * info.width + x) * 4;
+        if (is(i, [255, 0, 0])) {
+          red++;
+          if (top < 0) top = y;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+        }
+        if (is(i, [0, 0, 255])) {
+          blue++;
+          bot = y;
+        }
+      }
+    }
+    return { red, blue, height: bot - top + 1, width: right - left + 1 };
+  }
+
+  /** A stacked card, rendered with the banded stand-in behind it. */
+  async function stacked(layout: "panel" | "frame", title: string, detail: string, shot: Shot) {
+    const res = await storyImage(
+      { eyebrow: "New in the shop", title, lines: [detail], photo: shot },
+      { width, height, palette: "christmas", layout, headers: {} }
+    );
+    return photoBox(Buffer.from(await res.arrayBuffer()));
+  }
+
+  const ROOMY = ["Raccoon Wrapping Paper", "A short line."] as const;
 
   /** The rows a part draws on, how opaque it gets there, and how light it gets. */
   async function drawn(
@@ -259,15 +319,90 @@ describe("the band, as drawn", () => {
     with copy short enough to fit: a column that overflows is a separate bug, not this one.
   */
   for (const layout of ["panel", "frame"] as const) {
-    it(`bottom-aligns the words in ${layout}`, async () => {
+    it(`rests ${layout}'s words on the reserve, however long the copy`, async () => {
       const shot = await photo(1200, 1200);
-      const { bot } = await drawn(layout, "details", {
-        title: "Raccoon Wrapping Paper",
-        detail: "A short line.",
-        photo: shot,
-      });
-      expect(bot, `${layout} words drift off the reserve`).toBeGreaterThan(RESERVE_TOP - 40);
-      expect(bot, `${layout} words reach into the reserve`).toBeLessThanOrEqual(RESERVE_TOP);
-    }, 60000);
+      for (const [name, copy] of [
+        ["short", { title: "Raccoon Wrapping Paper", detail: "A short line." }],
+        ["longest", {}],
+      ] as const) {
+        const { bot } = await drawn(layout, "details", { ...copy, photo: shot });
+        expect(bot, `${layout}, ${name} copy: the words drift off the reserve`).toBeGreaterThan(
+          RESERVE_TOP - 40
+        );
+        expect(bot, `${layout}, ${name} copy: the words reach into the reserve`).toBeLessThanOrEqual(
+          RESERVE_TOP
+        );
+      }
+    }, 90000);
+  }
+
+  /*
+    The photo only yields when the words need it to. Without this nothing would notice a
+    change that quietly shrank every stacked card's photo, which is the regression the
+    yielding itself risks.
+  */
+  /* Measured rows, not `PHOTO_SHARE` read back: comparing the drawing to the constant it
+     was drawn from holds however wrong that constant is. 1075 is 0.56 of 1920, 883 is
+     0.46, which is what a story card has always given each of these two. */
+  for (const [layout, want] of [
+    ["panel", 1075],
+    ["frame", 883],
+  ] as const) {
+    it(`gives ${layout} its full share of photo when the words fit`, async () => {
+      const box = await stacked(layout, ...ROOMY, await photo(900, 1700));
+      expect(box.height, `${layout}'s photo is not its full share`).toBeGreaterThan(want - 12);
+      expect(box.height, `${layout}'s photo is taller than its share`).toBeLessThanOrEqual(want + 2);
+    }, 90000);
+  }
+
+  /*
+    The room for those words comes out of the photo, which has to SCALE to give it up: not
+    be cropped by a box that shrank under it, and not be stretched to fill one. On a
+    flat-lay the edges are the product, and a distorted product photo is worse than a small
+    one. Measured as ratios, because everything shrinks together.
+  */
+  for (const layout of ["panel", "frame"] as const) {
+    it(`scales ${layout}'s photo rather than cropping or stretching it`, async () => {
+      /* Every shape the catalog holds. 1:1 is most of it and is the one that used to be
+         cropped, because a square photo is exactly what stops being wide enough once its
+         box yields. 1600x900 is landscape, which stays on `cover`. */
+      for (const [w, h] of [
+        [1200, 1200],
+        [900, 1700],
+        [1600, 900],
+      ] as const) {
+        const shot = await photo(w, h);
+        const roomy = await stacked(layout, ...ROOMY, shot);
+        const tight = await stacked(layout, TITLE, DETAIL, shot);
+        const shape = `${w}x${h}`;
+
+        expect(tight.height, `${shape}: the photo did not yield any room`).toBeLessThan(roomy.height);
+
+        /* A photo that only scaled keeps its bands in proportion. The band spans the
+           photo's full width, so its area falls by the height ratio where the width is
+           pinned and by its square where both shrink: the square is the floor either
+           way, and a crop lands far below it. */
+        for (const edge of ["red", "blue"] as const) {
+          expect(roomy[edge], `${shape}: the ${edge} edge is missing with room to spare`).toBeGreaterThan(0);
+          expect(tight[edge], `${shape}: the ${edge} edge was cropped off entirely`).toBeGreaterThan(0);
+        }
+        const scale = tight.height / roomy.height;
+        for (const edge of ["red", "blue"] as const) {
+          expect(
+            tight[edge] / roomy[edge],
+            `${shape}: the ${edge} edge of the photo was cropped, not scaled`
+          ).toBeGreaterThan(scale ** 2 * 0.8);
+        }
+
+        // `contain` shows the whole source, so the rendered box has to keep its shape.
+        if (w / h < 1.3) {
+          for (const [name, box] of [["roomy", roomy], ["tight", tight]] as const) {
+            const drawnShape = box.width / box.height;
+            expect(drawnShape, `${layout} ${name}: the photo was stretched`).toBeGreaterThan((w / h) * 0.95);
+            expect(drawnShape, `${layout} ${name}: the photo was squeezed`).toBeLessThan((w / h) * 1.05);
+          }
+        }
+      }
+    }, 90000);
   }
 });
