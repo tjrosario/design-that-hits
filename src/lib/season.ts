@@ -182,9 +182,15 @@ function outranks(a: RankedHoliday, b: RankedHoliday): boolean {
   return a.distance < b.distance;
 }
 
-/** The holiday in range on a day, or null when the season alone carries the palette. */
-export function holidayFor(date: CalendarDate): HolidayId | null {
-  let best: RankedHoliday | null = null;
+/**
+ * Every holiday whose window covers a day, best first.
+ *
+ * More than one can cover the same day: Hanukkah sits inside Christmas's lead most years.
+ * A caller that only dresses a day when it has something for the holiday needs the ones
+ * behind the winner too, or a holiday it cannot serve cancels one it can.
+ */
+export function holidaysFor(date: CalendarDate): HolidayId[] {
+  const ranked: RankedHoliday[] = [];
 
   for (const holiday of HOLIDAYS) {
     // A window can reach across New Year, so a day is tested against three years of them.
@@ -199,11 +205,20 @@ export function holidayFor(date: CalendarDate): HolidayId | null {
         priority: holiday.priority,
         distance: Math.abs(offset),
       };
-      if (!best || outranks(candidate, best)) best = candidate;
+      // Three years are tested, so the same holiday can rank twice; the nearer one stays.
+      const seen = ranked.findIndex((r) => r.id === candidate.id);
+      if (seen < 0) ranked.push(candidate);
+      else if (outranks(candidate, ranked[seen])) ranked[seen] = candidate;
     }
   }
 
-  return best?.id ?? null;
+  // Stable, so holidays that tie on every term keep the order `HOLIDAYS` lists them in.
+  return ranked.sort((a, b) => (outranks(a, b) ? -1 : outranks(b, a) ? 1 : 0)).map((r) => r.id);
+}
+
+/** The holiday in range on a day, or null when the season alone carries the palette. */
+export function holidayFor(date: CalendarDate): HolidayId | null {
+  return holidaysFor(date)[0] ?? null;
 }
 
 /** The season and holiday for a day, which together name the palette a page renders in. */

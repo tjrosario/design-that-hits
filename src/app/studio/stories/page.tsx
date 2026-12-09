@@ -10,65 +10,50 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { StoryCardView, type VersionView } from "@/components/studio/StoryCardView";
-import {
-  STORY_FORMATS,
-  animatable,
-  storyCards,
-  storyVersion,
-  videoVersion,
-  type StoryCard,
-  type StoryFormat,
-} from "@/lib/story";
+import { PostingCalendar, type CalendarOption } from "@/components/studio/PostingCalendar";
+import { StoryCardView } from "@/components/studio/StoryCardView";
+import { viewsFor } from "@/components/studio/views";
+import { postingCalendar, type CalendarPick } from "@/lib/story-calendar";
+import { storyCards } from "@/lib/story";
 
 /*
-  An hour. The cards come from the catalog, which the sync workflow commits every six
+  Ten minutes. The cards come from the catalog, which the sync workflow commits every six
   hours, and every image URL carries a hash of the card it was built from, so a page held
-  longer than the catalog would hand out URLs the routes now refuse.
+  longer than the catalog would hand out URLs the routes now refuse. An hour was enough for
+  that on its own; the calendar is what shortened it, because a page built on the last day
+  of a month lays out that month, and a stale copy greets the first of the next one with
+  thirty-one days that are all in the past and none of them marked today.
 */
-export const revalidate = 3600;
+export const revalidate = 600;
 
 export const metadata: Metadata = {
   title: "Stories",
   robots: { index: false, follow: false },
 };
 
-/** The files one version offers, each at the exact URL its route will serve. */
-function mediaFor(card: StoryCard, n: number) {
-  const query = `id=${card.id}&n=${n + 1}`;
-  const stem = `design-that-hits-${card.id}-${n + 1}`;
-
-  const images = (Object.keys(STORY_FORMATS) as StoryFormat[]).map((format) => ({
-    label: STORY_FORMATS[format].label,
-    href: `/studio/stories/image?${query}&format=${format}&v=${storyVersion(card, n, format)}`,
-    filename: `${stem}-${format}.png`,
-    primary: format === "story",
-  }));
-
-  // Only the full-bleed layouts animate, so the button is absent rather than broken.
-  if (!animatable(card, n)) return images;
-  return [
-    ...images,
-    {
-      label: "animated story (MP4)",
-      href: `/studio/stories/video?${query}&v=${videoVersion(card, n)}`,
-      filename: `${stem}-story.mp4`,
-    },
-  ];
-}
-
-function viewsFor(card: StoryCard): VersionView[] {
-  return card.versions.map((version, n) => ({
-    eyebrow: version.eyebrow,
-    alt: `${version.eyebrow}: ${version.title}`,
-    preview: `/studio/stories/image?id=${card.id}&n=${n + 1}&format=square&v=${storyVersion(card, n, "square")}`,
-    media: mediaFor(card, n),
-    captions: version.captions,
-  }));
-}
-
 export default async function StoriesPage() {
-  const cards = await storyCards();
+  const now = new Date();
+  const cards = await storyCards(now);
+
+  // Built once per card: every day of the calendar draws on the same handful of designs.
+  const views = new Map(cards.map((card) => [card.id, viewsFor(card)]));
+  const option = (pick: CalendarPick): CalendarOption => ({
+    id: pick.card.id,
+    title: pick.card.title,
+    reason: pick.card.reason,
+    music: pick.card.music,
+    versions: views.get(pick.card.id)!,
+    version: pick.version,
+    also: pick.also,
+  });
+  const days = postingCalendar(cards, now).map((post) => ({
+    date: post.date,
+    label: post.label,
+    weekday: post.weekday,
+    holiday: post.holiday,
+    today: post.today,
+    options: [option(post), ...post.alternates.map(option)],
+  }));
 
   return (
     <div className="mx-auto max-w-screen-xl px-4 sm:px-5 py-8 sm:py-12">
@@ -84,7 +69,11 @@ export default async function StoriesPage() {
           Built from the catalog: the occasions whose shopping window is open first, then
           whatever arrived recently. Each design comes in a few versions, which are the same
           product said a different way, so one design can go out more than once without
-          repeating itself. Save the square for a feed post and the story for TikTok, Reels
+          repeating itself. The calendar spreads those across the month, a design a day, and
+          holds the days inside a holiday&rsquo;s window to designs for that holiday when the shop
+          has them. It plans from what is postable today, so every day it offers can be saved
+          and posted now; the spread is worked out fresh on each load, so it shows the order
+          to post in rather than a date each design is promised. Save the square for a feed post and the story for TikTok, Reels
           or Stories, then copy the caption for the platform you are posting to. Versions whose
           photo fills the frame also offer an animated story, which takes a few seconds to
           render the first time. Planning lives on{" "}
@@ -94,6 +83,10 @@ export default async function StoriesPage() {
           .
         </p>
       </header>
+
+      {days.length > 0 && (
+        <PostingCalendar days={days} opensOn={Math.max(0, days.findIndex((d) => d.today))} />
+      )}
 
       {cards.length === 0 ? (
         <p style={{ color: "var(--text-muted)" }}>
@@ -112,7 +105,7 @@ export default async function StoriesPage() {
                 title={card.title}
                 reason={card.reason}
                 music={card.music}
-                versions={viewsFor(card)}
+                versions={views.get(card.id)!}
               />
               <Link
                 href={`/designs/${card.id}`}

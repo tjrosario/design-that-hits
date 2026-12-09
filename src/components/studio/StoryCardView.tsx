@@ -34,14 +34,17 @@ export function StoryCardView({
   reason,
   music,
   versions,
+  initial = 0,
 }: {
   title: string;
   reason: string;
   /** Sound-search terms for this design, most apt first. */
   music: string[];
   versions: VersionView[];
+  /** Which version to open on. The calendar opens on the one it planned for the day. */
+  initial?: number;
 }) {
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(initial);
   const [stale, setStale] = useState(false);
   const version = versions[at];
 
