@@ -126,8 +126,27 @@ describe("storyCards", () => {
     const adds = available.filter((id) => !season.has(id));
 
     expect(available.length, "no arrival is already in season, so nothing is checked").toBeGreaterThan(adds.length);
-    expect(adds.length, "the bound bites here, so this says nothing about counting").toBeLessThan(MAX_ARRIVALS);
-    expect(tail).toEqual(adds);
+    /* Bounded here too, rather than asserting the whole of `adds`: `since` has no upper
+       bound, so every listing the sync adds from now on reads as an arrival at this fixed
+       date, and a handful of non-Christmas ones would otherwise break this on a catalog
+       sync nobody reviewed. Slicing first still gives a different answer, which is the
+       discrimination this test is for. */
+    expect(tail).toEqual(adds.slice(0, MAX_ARRIVALS));
+  });
+
+  /*
+    One build a shop day. Both media routes rebuild the whole set on every request and
+    then look one card up in it, which at three hundred cards is 370ms of captions spent
+    before the request has fetched a photo. Asserted by identity rather than by a clock,
+    which would be a flake waiting to happen.
+  */
+  it("builds a shop day's cards once and hands the same set back", async () => {
+    const morning = await storyCards(new Date("2026-12-09T12:00:00Z"));
+    const evening = await storyCards(new Date("2026-12-09T23:30:00Z"));
+    expect(evening, "the same shop day was built twice").toBe(morning);
+
+    const tomorrow = await storyCards(new Date("2026-12-10T12:00:00Z"));
+    expect(tomorrow, "a new shop day served yesterday's cards").not.toBe(morning);
   });
 
   it("shows each design once, however many lists it qualifies for", async () => {
@@ -414,6 +433,9 @@ describe("storyCards", () => {
       expect(card.photos.map(photoId), card.id).toEqual(available.slice(0, MAX_SHOTS));
       if (card.photos.length >= 8) fullSets++;
     }
+    /* The comparison above follows the constant, so it holds for any value of it. Ten is
+       Etsy's own limit on a listing's photos, which is what makes it the right one. */
+    expect(MAX_SHOTS).toBe(10);
     // Most of the catalogue carries a full set, so a capped slice would show up here.
     expect(fullSets).toBeGreaterThan(cards.length / 2);
   });

@@ -92,6 +92,20 @@ describe("postingCalendar", () => {
     }
   }, 60000);
 
+  /*
+    What a day offers instead has to be about that day. Built from the pool rather than
+    from the day's own rotation, the alternates were identical on all thirty-one days: the
+    first slots the month does not post are the same ones whatever day is asking, so the
+    calendar reached 34 of December's 250 designs and every day proposed the same three.
+  */
+  it("offers each day its own alternates rather than the same three all month", async () => {
+    const days = postingCalendar(await storyCards(DECEMBER), DECEMBER);
+    const offered = days.map((d) => d.alternates.map(key).join(" "));
+
+    expect(offered.filter(Boolean), "no day offered an alternate").toHaveLength(days.length);
+    expect(new Set(offered).size, "a day repeated another day's alternates").toBe(days.length);
+  }, 60000);
+
   /* Nothing a day offers names another day, because with a pool this long no design is
      posted twice. The naming itself is checked on a pool the month has to reuse. */
   it("names no other day while no design is posted twice", async () => {

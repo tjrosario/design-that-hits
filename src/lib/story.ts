@@ -379,7 +379,32 @@ export const MAX_SHOTS = 10;
  * capped at `MAX_ARRIVALS`. A listing that is both appears once, as an occasion card,
  * with the arrival angle still among its versions, and it does not spend an arrival slot.
  */
-export async function storyCards(now: Date = new Date()): Promise<StoryCard[]> {
+let built: { day: number; cards: Promise<StoryCard[]> } | null = null;
+
+/**
+ * The cards for a shop day, built once and shared by the page and both media routes.
+ *
+ * Those routes rebuild the whole set on every request and then look one card up in it,
+ * which was cheap at two dozen cards and is not at three hundred: one page of lazy
+ * previews fires two dozen requests that each spent 300ms building captions before they
+ * had fetched a photo. Safe to hold, because the set is already a pure function of the
+ * shop's date, which `storyCards across a shop day` pins, and it reads a bundled catalog
+ * that cannot change inside a running process.
+ */
+export function storyCards(now: Date = new Date()): Promise<StoryCard[]> {
+  const day = shopDayStart(now);
+  if (built?.day === day) return built.cards;
+
+  const cards = buildStoryCards(now).catch((error: unknown) => {
+    // Never kept: one failed build would otherwise serve its error for the rest of the day.
+    if (built?.day === day) built = null;
+    throw error;
+  });
+  built = { day, cards };
+  return cards;
+}
+
+async function buildStoryCards(now: Date): Promise<StoryCard[]> {
   const [listings, arrivals] = await Promise.all([
     getAllListings(),
     newArrivals(shopDayStart(now)),

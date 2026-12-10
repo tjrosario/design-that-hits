@@ -107,14 +107,21 @@ export async function StoriesPage({ page }: { page: number }) {
           Built from the catalog: every design whose occasion is in season, then whatever
           arrived recently. Each design comes in a few versions, which are the same product
           said a different way, so one design can go out more than once without repeating
-          itself. The calendar spreads those across the month, a design a day, and holds the
-          days inside a holiday&rsquo;s window to designs for that holiday when the shop has
-          them. It plans from what is postable today, so every day it offers can be saved and
-          posted now; the spread is worked out fresh on each load, so it shows the order to
-          post in rather than a date each design is promised. Save the square for a feed post
-          and the story for TikTok, Reels or Stories, then copy the caption for the platform
-          you are posting to. Versions whose photo fills the frame also offer an animated
-          story, which takes a few seconds to render the first time. Planning lives on{" "}
+          itself.{" "}
+          {/* The calendar is on the first page only, so the rest must not describe one. */}
+          {page === 1 && (
+            <>
+              The calendar spreads those across the month, a design a day, and holds the days
+              inside a holiday&rsquo;s window to designs for that holiday when the shop has
+              them. It plans from what is postable today, so every day it offers can be saved
+              and posted now; the spread is worked out fresh on each load, so it shows the
+              order to post in rather than a date each design is promised.{" "}
+            </>
+          )}
+          Save the square for a feed post and the story for TikTok, Reels or Stories, then
+          copy the caption for the platform you are posting to. Versions whose photo fills the
+          frame also offer an animated story, which takes a few seconds to render the first
+          time. Planning lives on{" "}
           <Link href="/studio" className="underline" style={{ color: "var(--brand)" }}>
             the studio page
           </Link>
