@@ -40,20 +40,19 @@ describe("postingCalendar", () => {
   }, 60000);
 
   /*
-    Every design gets a day. Not "no repeat until the pool is spent", which the month can
-    no longer promise: holding a design back because it ran yesterday can force an older
-    one round again with slots still unused, and a design twice in a row is the worse of
-    the two to look at. The spacing that is promised is pinned on a pool of a known size
-    further down, where the trade cannot arise.
+    A month of different designs. The live pool is now every in-season design, which is
+    hundreds against a month of thirty-one, so the promise here is the one that scale
+    makes possible: nothing comes round twice while something is still waiting. The
+    reverse case, a pool smaller than the month, is pinned on a pool of a known size
+    further down, where a design has to come round again and the spacing is what matters.
   */
-  it("gives every design in the pool a day of its own", async () => {
+  it("never repeats a design while the pool is longer than the month", async () => {
     for (const when of [DECEMBER, JULY]) {
       const cards = await storyCards(when);
       const days = postingCalendar(cards, when);
 
-      expect(cards.length, "no pool to spread").toBeGreaterThan(0);
-      expect(cards.length, "a pool longer than the month cannot fit").toBeLessThanOrEqual(days.length);
-      expect(new Set(days.map((d) => d.card.id)).size, "a design sat out the month").toBe(cards.length);
+      expect(cards.length, "a pool shorter than the month cannot promise this").toBeGreaterThan(days.length);
+      expect(new Set(days.map((d) => d.card.id)).size, "a design was posted twice").toBe(days.length);
     }
   }, 60000);
 
@@ -93,34 +92,15 @@ describe("postingCalendar", () => {
     }
   }, 60000);
 
-  /* An alternate that some other day already posts says which day, so it is not posted
-     twice by accident; one that no day posts says nothing. */
-  /*
-    The NEAREST day it is posted on, which is the clash that bites. Worked out here by a
-    different route than the code takes: all the days a design lands on, then the smallest
-    distance. Keeping only the last, as both sides once did, agrees with itself and tells
-    a reader the next clash is weeks off when it is days off.
-  */
-  it("names the nearest day an alternate is already posted on", async () => {
+  /* Nothing a day offers names another day, because with a pool this long no design is
+     posted twice. The naming itself is checked on a pool the month has to reuse. */
+  it("names no other day while no design is posted twice", async () => {
     const days = postingCalendar(await storyCards(DECEMBER), DECEMBER);
-    const postedOn = new Map<string, number[]>();
-    days.forEach((d, i) => postedOn.set(key(d), [...(postedOn.get(key(d)) ?? []), i]));
-
-    let named = 0;
-    let repeated = 0;
-    for (const [i, day] of days.entries()) {
+    for (const day of days) {
       for (const alternate of day.alternates) {
-        const on = postedOn.get(key(alternate));
-        const nearest = on?.reduce((a, b) => (Math.abs(b - i) < Math.abs(a - i) ? b : a));
-        expect(alternate.also, `${day.date}: ${key(alternate)}`).toBe(
-          nearest === undefined ? undefined : days[nearest].label
-        );
-        if (nearest !== undefined) named++;
-        if ((on?.length ?? 0) > 1) repeated++;
+        expect(alternate.also, `${day.date}: ${key(alternate)}`).toBeUndefined();
       }
     }
-    expect(named, "no alternate was another day's post, so the marking is unchecked").toBeGreaterThan(0);
-    expect(repeated, "no alternate is posted on more than one day, so 'nearest' is unchecked").toBeGreaterThan(0);
   }, 60000);
 
   it("opens on a day that belongs to the month, and marks exactly one as today", async () => {
@@ -210,6 +190,36 @@ describe("postingCalendar, on a pool of a known size", () => {
     for (const day of days) used.set(day.card.id, (used.get(day.card.id) ?? 0) + 1);
     expect(used.size).toBe(pool.length);
     expect(Math.max(...used.values()) - Math.min(...used.values())).toBeLessThanOrEqual(1);
+  });
+
+  /* An alternate that some other day already posts says which day, so it is not posted
+     twice by accident; one that no day posts says nothing. On a pool of four against a
+     month of thirty-one, every design is posted several times, so the naming is reached.
+
+     The NEAREST day it is posted on, which is the clash that bites. Worked out here by a
+     different route than the code takes: all the days a design lands on, then the smallest
+     distance. Keeping only the last, as both sides once did, agrees with itself and tells
+     a reader the next clash is weeks off when it is days off. */
+  it("names the nearest day an alternate is already posted on", () => {
+    const days = postingCalendar(plain(4), new Date("2026-12-09T12:00:00Z"));
+    const postedOn = new Map<string, number[]>();
+    days.forEach((d, i) => postedOn.set(key(d), [...(postedOn.get(key(d)) ?? []), i]));
+
+    let named = 0;
+    let repeated = 0;
+    for (const [i, day] of days.entries()) {
+      for (const alternate of day.alternates) {
+        const on = postedOn.get(key(alternate));
+        const nearest = on?.reduce((a, b) => (Math.abs(b - i) < Math.abs(a - i) ? b : a));
+        expect(alternate.also, `${day.date}: ${key(alternate)}`).toBe(
+          nearest === undefined ? undefined : days[nearest].label
+        );
+        if (nearest !== undefined) named++;
+        if ((on?.length ?? 0) > 1) repeated++;
+      }
+    }
+    expect(named, "no alternate was another day's post, so the marking is unchecked").toBeGreaterThan(0);
+    expect(repeated, "no alternate is posted on more than one day, so 'nearest' is unchecked").toBeGreaterThan(0);
   });
 
   /* Held and unheld days alternate through December, so the pool is consumed unevenly.

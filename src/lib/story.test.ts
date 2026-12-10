@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { NEW_ARRIVALS_DAYS } from "@/lib/arrivals";
+import { NEW_ARRIVALS_DAYS, newArrivals } from "@/lib/arrivals";
 import { captionLine } from "@/lib/caption";
-import { deriveProductType, occasionLabel, primaryTheme } from "@/lib/facets";
+import { deriveOccasions, deriveProductType, occasionLabel, primaryTheme } from "@/lib/facets";
 import { getAllListings } from "@/lib/shop";
 import { shopToday, toISODate } from "@/lib/shop-time";
 import { listingName, listingSlug } from "@/lib/slug";
 import {
   LAYOUTS,
-  MAX_CARDS,
+  MAX_ARRIVALS,
   MAX_SHOTS,
   STORY_FORMATS,
   TIKTOK_TITLE_MAX,
@@ -20,6 +20,7 @@ import {
   shopDayStart,
   videoVersion,
 } from "@/lib/story";
+import { relevantOccasions } from "@/lib/seasonal";
 import { currentTheme } from "@/lib/season";
 import { paletteIdFor } from "@/lib/story-palette";
 
@@ -28,9 +29,14 @@ const DECEMBER = new Date("2026-12-10T12:00:00Z");
 /* Mid-July: no dated window is open, so `relevantOccasions` falls back to birthday. That
    fallback covers about 141 days a year and is where the occasion bugs showed up. */
 const JULY = new Date("2026-07-14T12:00:00Z");
-/* Late November: the only window whose card set carries apparel, which is where the
-   layouts that cover a design and the golf kit both show up. */
+/* Late November: the window whose card set carries apparel, which is where the layouts
+   that cover a design and the golf kit both show up. Also the one month where the catalog
+   holds more than `MAX_ARRIVALS` listings inside the 45-day arrivals window, 21 of them. */
 const NOVEMBER = new Date("2026-11-24T12:00:00Z");
+/* Mid-September: 45 days after the bulk import, so every listing in the catalog reads as
+   an arrival while Halloween is the only open window. The one date where the arrivals
+   bound is reached, and the shape it exists for: a sync landing hundreds at once. */
+const SEPTEMBER = new Date("2026-09-15T12:00:00Z");
 /* Mid-May: the graduation window, and the only one whose card set reaches a minimalist
    design. Graduation is read after the theme, so the theme's own kit is what shows. */
 const GRADUATION = new Date("2026-05-05T12:00:00Z");
@@ -69,10 +75,59 @@ describe("clampCaption", () => {
 });
 
 describe("storyCards", () => {
-  it("builds cards, capped so the page stays a shortlist", async () => {
+  /*
+    The whole in-season set, which is the point of the page: a design the studio never
+    offers cannot be posted from it, and a shortlist of twelve left 237 of December's 249
+    Christmas designs with no card at all through the one month they sell in.
+  */
+  it("offers every in-season design, not a sample of them", async () => {
+    const listings = await getAllListings();
     const cards = await storyCards(DECEMBER);
+    const ids = new Set(cards.map((c) => c.id));
+
     expect(cards.length).toBeGreaterThan(0);
-    expect(cards.length).toBeLessThanOrEqual(MAX_CARDS);
+    for (const slug of relevantOccasions(DECEMBER)) {
+      const season = listings.filter((l) => l.image && deriveOccasions(l).includes(slug));
+      // A rule that stopped matching would otherwise make this pass on an empty set.
+      expect(season.length, `the catalog holds nothing for ${slug}`).toBeGreaterThan(20);
+      for (const listing of season) {
+        const id = listingSlug(listing);
+        expect(ids.has(id), `${slug}: ${id} has no card`).toBe(true);
+      }
+    }
+  });
+
+  /** The designs a date offers that nothing in season already does, newest first. */
+  const arrivalsBehind = async (when: Date) => {
+    const cards = await storyCards(when);
+    const season = new Set(cards.filter((c) => c.reason !== "New arrival").map((c) => c.id));
+    return {
+      tail: cards.filter((c) => c.reason === "New arrival").map((c) => c.id),
+      available: (await newArrivals(shopDayStart(when))).map(listingSlug),
+      season,
+    };
+  };
+
+  /* Arrivals stay a sample, so a sync that lands hundreds at once cannot bury the occasion
+     that is about to close. The newest of them, since `newArrivals` sorts newest first. */
+  it("bounds the arrivals riding behind the season", async () => {
+    const { tail, available, season } = await arrivalsBehind(SEPTEMBER);
+
+    expect(available.length, "nothing new, so the bound is unchecked").toBeGreaterThan(MAX_ARRIVALS);
+    expect(tail).toHaveLength(MAX_ARRIVALS);
+    expect(tail).toEqual(available.filter((id) => !season.has(id)).slice(0, MAX_ARRIVALS));
+  });
+
+  /* The bound counts what the arrivals add, not what they repeat. Taking the newest twelve
+     and then dropping the ones already in season spends slots on designs the page is
+     showing anyway: in November thirteen of the twenty-one arrivals are Christmas designs. */
+  it("counts the arrivals it adds, not the ones already in season", async () => {
+    const { tail, available, season } = await arrivalsBehind(NOVEMBER);
+    const adds = available.filter((id) => !season.has(id));
+
+    expect(available.length, "no arrival is already in season, so nothing is checked").toBeGreaterThan(adds.length);
+    expect(adds.length, "the bound bites here, so this says nothing about counting").toBeLessThan(MAX_ARRIVALS);
+    expect(tail).toEqual(adds);
   });
 
   it("shows each design once, however many lists it qualifies for", async () => {
@@ -343,7 +398,9 @@ describe("storyCards", () => {
   /** A photo's own id in an Etsy URL, which is the same across its sizes. */
   const photoId = (url: string) => /il_[a-z0-9]+x[a-z0-9]+\.(\d+)/i.exec(url)?.[1] ?? url;
 
-  it("animates every mockup the listing has, not a slice of them", async () => {
+  /* Every mockup, in the listing's own order, up to the cap. Three listings in the catalog
+     hold eleven distinct photos, a primary plus ten mockups, and the eleventh is dropped. */
+  it("animates every mockup the listing has, up to the cap", async () => {
     const listings = await getAllListings();
     const cards = await storyCards(DECEMBER);
     let fullSets = 0;
@@ -351,10 +408,10 @@ describe("storyCards", () => {
       const listing = listings.find((l) => listingSlug(l) === card.id);
       expect(listing, `no listing behind ${card.id}`).toBeTruthy();
       // Every distinct photo the listing holds, counted by id so two sizes count once.
-      const available = new Set(
-        [listing!.image!.url, ...(listing!.images ?? [])].map(photoId)
-      );
-      expect(new Set(card.photos.map(photoId)), card.id).toEqual(available);
+      const available = [
+        ...new Set([listing!.image!.url, ...(listing!.images ?? [])].map(photoId)),
+      ];
+      expect(card.photos.map(photoId), card.id).toEqual(available.slice(0, MAX_SHOTS));
       if (card.photos.length >= 8) fullSets++;
     }
     // Most of the catalogue carries a full set, so a capped slice would show up here.
