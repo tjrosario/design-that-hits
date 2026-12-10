@@ -199,7 +199,20 @@ export function postingCalendar(cards: StoryCard[], now: Date): CalendarPost[] {
           Math.abs((nearestTo(keyOf(b), i) ?? 0) - i) - Math.abs((nearestTo(keyOf(a), i) ?? 0) - i)
       );
 
-    const alternates = [...free, ...taken].slice(0, ALTERNATES).map((s) => {
+    /*
+      A slice of the unposted designs that belongs to this day alone.
+
+      The days the month posts are a prefix of the pool, so every day's first unposted
+      slot is the same slot: taking the front of the list gave all thirty-one days the
+      same three alternates and left the calendar touching 34 of December's 250 designs.
+      A day's own window moves along by three, so the month proposes ninety-three more
+      designs instead of three. Only reached on a pool longer than the month; where the
+      month has to reuse designs nothing is unposted and `taken` carries the day.
+    */
+    const from = free.length > 0 ? (i * ALTERNATES) % free.length : 0;
+    const spread = [...free.slice(from), ...free.slice(0, from)];
+
+    const alternates = [...spread, ...taken].slice(0, ALTERNATES).map((s) => {
       const on = nearestTo(keyOf(s), i);
       return on === undefined ? s : { ...s, also: formatCalendarDate(dates[on]) };
     });

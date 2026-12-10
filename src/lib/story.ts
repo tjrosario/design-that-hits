@@ -346,26 +346,65 @@ function versionsFor(
   }));
 }
 
-/** How many cards the page offers. Beyond this it stops being a shortlist. */
-export const MAX_CARDS = 24;
+/**
+ * How many recent arrivals ride along behind the in-season designs.
+ *
+ * A bound on the tail only. Everything the open occasions hold is offered, because a
+ * design nobody can reach is a design that does not get posted: the shop has 249
+ * Christmas designs and a shortlist of twelve left 237 of them with no card at all
+ * through the one month they sell in. Arrivals have no such deadline, so they stay a
+ * sample: `newArrivals` already cuts at 45 days, and this keeps a week where the sync
+ * lands a hundred listings from burying the occasion that is about to close.
+ */
+export const MAX_ARRIVALS = 12;
+
+/** How many cards a page of the grid holds, matching the storefront's own page size. */
+export const STORY_PAGE_SIZE = 24;
 
 /**
  * How many mockups an animated story cuts between.
  *
- * Every mockup the listing has, which is at most ten because that is Etsy's own limit on
- * a listing's photos. The number is kept as a bound rather than a choice: it caps the
- * inputs one ffmpeg call is handed, and the tests read it.
+ * Etsy allows ten mockups per listing, so this holds all of them for all but three
+ * listings, which carry a primary photo outside that ten and lose their last mockup. The
+ * number is a bound rather than a choice: it caps the inputs one ffmpeg call is handed.
  */
 export const MAX_SHOTS = 10;
 
 /**
- * The cards worth posting now: in-season occasions first, then recent arrivals.
+ * The cards worth posting now: every in-season design, then recent arrivals.
  *
- * Occasion cards lead because their window closes; arrivals keep until they stop being
- * new. A listing that is both appears once, as an occasion card, with the arrival angle
- * still among its versions.
+ * Occasion designs lead because their window closes, and all of them are here rather
+ * than a sample: the studio is where a post is built from, so a design the page never
+ * offers cannot be posted at all. Arrivals keep until they stop being new, so they are
+ * capped at `MAX_ARRIVALS`. A listing that is both appears once, as an occasion card,
+ * with the arrival angle still among its versions, and it does not spend an arrival slot.
  */
-export async function storyCards(now: Date = new Date()): Promise<StoryCard[]> {
+let built: { day: number; cards: Promise<StoryCard[]> } | null = null;
+
+/**
+ * The cards for a shop day, built once and shared by the page and both media routes.
+ *
+ * Those routes rebuild the whole set on every request and then look one card up in it,
+ * which was cheap at two dozen cards and is not at three hundred: one page of lazy
+ * previews fires two dozen requests that each spent 300ms building captions before they
+ * had fetched a photo. Safe to hold, because the set is already a pure function of the
+ * shop's date, which `storyCards across a shop day` pins, and it reads a bundled catalog
+ * that cannot change inside a running process.
+ */
+export function storyCards(now: Date = new Date()): Promise<StoryCard[]> {
+  const day = shopDayStart(now);
+  if (built?.day === day) return built.cards;
+
+  const cards = buildStoryCards(now).catch((error: unknown) => {
+    // Never kept: one failed build would otherwise serve its error for the rest of the day.
+    if (built?.day === day) built = null;
+    throw error;
+  });
+  built = { day, cards };
+  return cards;
+}
+
+async function buildStoryCards(now: Date): Promise<StoryCard[]> {
   const [listings, arrivals] = await Promise.all([
     getAllListings(),
     newArrivals(shopDayStart(now)),
@@ -379,7 +418,6 @@ export async function storyCards(now: Date = new Date()): Promise<StoryCard[]> {
       .filter((l) => l.image && deriveOccasions(l).includes(slug))
       // Newest first, so a card list refreshes as the catalog grows rather than freezing.
       .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, Math.ceil(MAX_CARDS / 2 / open.length))
       // The slug that selected it, so the chip and the copy cannot disagree.
       .map((listing) => ({ listing, reason: `In season · ${occasionLabel(slug)}`, occasion: slug }))
   );
@@ -390,10 +428,20 @@ export async function storyCards(now: Date = new Date()): Promise<StoryCard[]> {
     .map((listing) => ({ listing, reason: "New arrival", occasion: primaryOccasion(listing) }));
 
   const picked = new Map<string, { listing: Listing; reason: string; occasion: string | null }>();
-  for (const entry of [...seasonal, ...recent]) {
+  for (const entry of seasonal) {
     const id = listingSlug(entry.listing);
     if (!picked.has(id)) picked.set(id, entry);
-    if (picked.size >= MAX_CARDS) break;
+  }
+
+  /* Counted after the de-duplication, not before: an arrival already on the page as an
+     occasion card would otherwise spend one of these slots without adding a design. */
+  let tail = 0;
+  for (const entry of recent) {
+    if (tail >= MAX_ARRIVALS) break;
+    const id = listingSlug(entry.listing);
+    if (picked.has(id)) continue;
+    picked.set(id, entry);
+    tail++;
   }
 
   return [...picked.values()].map(({ listing, reason, occasion }) => {
