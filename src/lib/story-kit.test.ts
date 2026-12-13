@@ -200,12 +200,26 @@ describe("the band, as drawn", () => {
 
   const ROOMY = ["Raccoon Wrapping Paper", "A short line."] as const;
 
+  /* A card the shop really posts, rather than the outlier the guards above are drawn from:
+     a name that wraps once and a sentence that wraps twice is what most of the catalog is. */
+  const EVERYDAY = {
+    title: "Raccoon Christmas Wrapping Paper",
+    detail: "The playful design is suitable for both kids and adults.",
+  };
+
   /** The rows a part draws on, how opaque it gets there, and how light it gets. */
   async function drawn(
     layout: Layout,
     part: Part | undefined,
-    opts: { title?: string; detail?: string; photo?: Awaited<ReturnType<typeof photo>> } = {}
+    opts: {
+      title?: string;
+      detail?: string;
+      photo?: Awaited<ReturnType<typeof photo>>;
+      /** The frame to draw in. The story format, which is where every other guard looks. */
+      size?: { width: number; height: number };
+    } = {}
   ) {
+    const frame = opts.size ?? { width, height };
     const res = await storyImage(
       {
         eyebrow: "New in the shop",
@@ -213,7 +227,7 @@ describe("the band, as drawn", () => {
         lines: [opts.detail ?? DETAIL],
         photo: opts.photo ?? null,
       },
-      { width, height, palette: "christmas", layout, headers: {}, part }
+      { ...frame, palette: "christmas", layout, headers: {}, part }
     );
     const { data, info } = await sharp(Buffer.from(await res.arrayBuffer()))
       .ensureAlpha()
@@ -272,27 +286,97 @@ describe("the band, as drawn", () => {
     }, 60000);
   }
 
-  /* Named rather than derived from the padding the band reads: 64 is the gap that keeps
-     the last line off the scrim's edge, and it holds however that padding is expressed. */
-  it("leaves the band its own padding under the last line", async () => {
+  /*
+    Named rather than derived from the padding the band reads, and bounded both ways: on a
+    full-bleed layout this gap is photo the card covered to print nothing, so a floor alone
+    let it grow back to the size this was cut from. `banner` is the one with a hard top
+    edge to measure from, and the ribbon is drawn on it rather than inside the padding.
+  */
+  it("leaves the band its own padding around the words, and no more", async () => {
     const scrim = await drawn("banner", "wash");
+    const first = await drawn("banner", "eyebrow");
     const last = await drawn("banner", "details");
-    expect(scrim.bot - last.bot, "the words sit flush against the band's edge").toBeGreaterThanOrEqual(64);
-  });
+
+    const above = first.top - scrim.top - ribbonThickness(width, height);
+    expect(above, `the band covers ${above}px of photo above its first line`).toBeGreaterThanOrEqual(24);
+    expect(above, `the band covers ${above}px of photo above its first line`).toBeLessThanOrEqual(38);
+
+    const below = scrim.bot - last.bot;
+    expect(below, `the words sit ${below}px off the band's edge`).toBeGreaterThanOrEqual(52);
+    expect(below, `the words sit ${below}px off the band's edge`).toBeLessThanOrEqual(70);
+  }, 60000);
 
   /*
-    What the scrim is for: solid behind every line, gone by the frame's edge. The fade is a
-    share of the band's height while the padding under the words is a fixed length, so the
-    longest copy is the case that can slide its last line into the fade.
+    What the band costs the product, which is why the full-bleed layouts set their type
+    down at all. A band is as tall as its own words, so nothing else stops it growing: on
+    this copy it reached 58% of the square, with the gift it was selling cut off under it.
+    The sizes in `story-image.tsx` are tuned to clear this, so raising any of them, or the
+    copy limits in `design-line.ts` and `pinterest.ts`, lands here.
+
+    The ceiling lives here rather than in the module it judges, because nothing reads it
+    while drawing and a band measured against a constant it was drawn from would hold
+    however wrong that constant is. The square is shorter, so it gives up more of itself to
+    the same words. This copy draws 37.3% and 28.6%: the slack is for the type, not the
+    padding, which the gaps above pin on their own.
   */
-  it("keeps the edge scrim solid behind the words and faded at its foot", async () => {
-    const scrim = await drawn("edge", "wash");
-    for (const part of ["title", "details"] as Part[]) {
-      const ink = await drawn("edge", part);
-      expect(scrim.alphaAt(ink.bot), `${part} sits on a scrim that has started to fade`).toBeGreaterThanOrEqual(230);
-      expect(scrim.alphaAt(ink.top), `${part} sits on a scrim that has started to fade`).toBeGreaterThanOrEqual(230);
+  const BAND_SHARE = { square: 0.4, story: 0.32 };
+
+  for (const format of ["square", "story"] as const) {
+    for (const layout of ["banner", "edge"] as const) {
+      it(`holds a ${format} ${layout} band inside its share of the frame`, async () => {
+        const size = STORY_FORMATS[format];
+        const { top, bot } = await drawn(layout, "wash", { size });
+        const share = (bot - top + 1) / size.height;
+        expect(share, `the band covers ${(share * 100).toFixed(1)}% of the frame`).toBeLessThanOrEqual(
+          BAND_SHARE[format]
+        );
+      }, 60000);
     }
-    expect(scrim.alphaAt(RESERVE_TOP - 2), "the scrim runs solid to its own edge").toBeLessThan(120);
+  }
+
+  /*
+    The same rule on the card the shop actually posts, which the longest copy cannot speak
+    for. It is also the only guard on the band's own side margin: a wider measure wraps a
+    name in fewer lines, and the copy above wraps the same at either width. `edge` starts a
+    point lower than `banner` because it carries no ribbon, so one ceiling for both would
+    leave its own guard almost nothing to catch.
+  */
+  const EVERYDAY_SHARE = { banner: 0.2, edge: 0.19 };
+
+  for (const layout of ["banner", "edge"] as const) {
+    it(`holds a story ${layout} band inside its share of the frame on everyday copy`, async () => {
+      const { top, bot } = await drawn(layout, "wash", EVERYDAY);
+      const share = (bot - top + 1) / height;
+      expect(share, `the band covers ${(share * 100).toFixed(1)}% of the frame`).toBeLessThanOrEqual(
+        EVERYDAY_SHARE[layout]
+      );
+    }, 60000);
+  }
+
+  /*
+    What the scrim is for: full strength behind every line, whatever the photo under it.
+    The fade is a share of the band's height while the padding around the words is a fixed
+    length, so the longest copy is the one that can slide a line into it. Both formats are
+    drawn, because they take different branches of the gradient and for a long time only
+    the story was rendered here, which left the square's own stops unmeasured.
+  */
+  for (const format of ["square", "story"] as const) {
+    it(`keeps a ${format} edge scrim solid behind the words`, async () => {
+      const size = STORY_FORMATS[format];
+      const scrim = await drawn("edge", "wash", { size });
+      for (const part of ["title", "details"] as Part[]) {
+        const ink = await drawn("edge", part, { size });
+        expect(scrim.alphaAt(ink.top), `${part} starts on a scrim that has faded`).toBeGreaterThanOrEqual(230);
+        expect(scrim.alphaAt(ink.bot), `${part} ends on a scrim that has faded`).toBeGreaterThanOrEqual(230);
+      }
+    }, 60000);
+  }
+
+  /* Only a story floats clear of the strip a phone's UI covers, so only a story fades at
+     its foot; a square card's band runs to the frame's own edge. */
+  it("fades the edge scrim out before the reserve", async () => {
+    const scrim = await drawn("edge", "wash");
+    expect(scrim.alphaAt(RESERVE_TOP - 2), "the scrim runs solid into the reserve").toBeLessThan(120);
   }, 60000);
 
   /*
