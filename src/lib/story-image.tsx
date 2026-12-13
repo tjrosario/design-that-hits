@@ -77,6 +77,19 @@ const PHOTO_SHARE: Record<"panel" | "frame", { story: number; square: number }> 
 };
 
 /**
+ * How much smaller the band's words are set where they sit on the photo.
+ *
+ * A full-bleed band pays for every line it holds in product pixels, while a stacked
+ * layout's words have a canvas of their own. Two scales, because the two kinds of line
+ * cost the photo differently: the name wraps, so taking it down a quarter saves whole
+ * lines, while the eyebrow, the sentence and the wordmark are one line however they are
+ * set and are the first to stop reading at the size a feed shows them.
+ *
+ * `story-kit.test.ts` holds the band these produce under its share of the frame.
+ */
+const BAND_TYPE = { name: 0.75, note: 0.84 } as const;
+
+/**
  * How landscape a photo has to be for a stacked layout to crop it rather than contain it.
  *
  * `cover` crops vertically whenever the photo is less wide than its box, and a stacked box
@@ -158,19 +171,29 @@ export async function storyImage(
 
   const shown = (p: Part) => (part && part !== p ? 0 : 1);
   const paint = shown("wash") === 1;
+  const stacked = layout === "panel" || layout === "frame";
+  /* Type and the gaps between its lines, set down where the band draws over the photo.
+     `tn` is the name's own scale, which buys the band whole wrapped lines rather than px. */
+  const tx = (n: number) => Math.round(n * k * (stacked ? 1 : BAND_TYPE.note));
+  const tn = (n: number) => Math.round(n * k * (stacked ? 1 : BAND_TYPE.name));
 
   const side = px(76);
+  /* The band's own side margin, narrower than a stacked column's. A wider measure wraps
+     the name in fewer lines, and on a full-bleed layout every wrapped line is photo. */
+  const bandSide = stacked ? side : px(56);
   /* Space the full-bleed band sits ABOVE rather than paints over. Spent as padding it
      was a fifth of every story card covered for nothing. */
   const reserve = story ? Math.round(height * STORY_BOTTOM_SAFE) : px(64);
   const top = story ? Math.round(height * STORY_TOP_SAFE) : px(56);
-  const stacked = layout === "panel" || layout === "frame";
   const photoHeight = stacked
     ? Math.round(height * PHOTO_SHARE[layout][story ? "story" : "square"])
     : height;
   // A band floats clear of the reserve on a story, where a phone's UI sits in it.
   const floating = !stacked && story;
-  const bottom = floating ? px(64) : reserve;
+  /* Enough to keep the last line off the band's own edge, and no more: over a photo this
+     gap is product nobody can see, where a stacked column spends it on empty canvas. */
+  const bottom = stacked ? reserve : px(46);
+  const padTop = stacked ? px(40) : px(28);
 
   /* `cover` on a landscape shot crops its edges, which are margin on a flat-lay;
      `contain` keeps the whole product. A full-bleed box never changes shape, so only a
@@ -203,14 +226,14 @@ export async function storyImage(
       style={{
         display: "flex",
         fontFamily: "Fredoka",
-        fontSize: px(26),
-        letterSpacing: px(5),
+        fontSize: tx(26),
+        letterSpacing: tx(5),
         textTransform: "uppercase",
         opacity: shown("eyebrow"),
         background: kit.brand,
         color: kit.ink,
         // Less on the right: the letter spacing already trails the last character.
-        padding: `${px(11)}px ${px(16)}px ${px(11)}px ${px(24)}px`,
+        padding: `${tx(11)}px ${tx(16)}px ${tx(11)}px ${tx(24)}px`,
         borderRadius: px(100),
         transform: "rotate(-2deg)",
       }}
@@ -223,14 +246,14 @@ export async function storyImage(
     <div
       style={{
         display: "flex",
-        marginTop: px(26),
+        marginTop: tx(26),
         fontFamily: "Fredoka",
-        fontSize: px(layout === "frame" ? 62 : 70),
+        fontSize: tn(layout === "frame" ? 62 : 70),
         lineHeight: 1.1,
         letterSpacing: "-0.015em",
         textAlign: "center",
         color: STORY_TEXT,
-        maxWidth: width - side * 2,
+        maxWidth: width - bandSide * 2,
         opacity: shown("title"),
       }}
     >
@@ -244,7 +267,7 @@ export async function storyImage(
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        marginTop: px(26),
+        marginTop: tx(26),
         opacity: shown("details"),
       }}
     >
@@ -256,12 +279,12 @@ export async function storyImage(
             // A sentence, not a label: smaller and lighter than the name so the two read
             // in order, and in the body colour, which holds up over a photo on `edge`
             // where the soft palette tone measured close to its background.
-            fontSize: px(28),
+            fontSize: tx(28),
             lineHeight: 1.35,
             textAlign: "center",
             color: STORY_TEXT,
             opacity: 0.88,
-            maxWidth: width - side * 2,
+            maxWidth: width - bandSide * 2,
           }}
         >
           {lines.join("  ·  ")}
@@ -270,12 +293,12 @@ export async function storyImage(
       <div
         style={{
           display: "flex",
-          marginTop: px(22),
+          marginTop: tx(22),
           fontFamily: "Poppins",
-          fontSize: px(24),
-          letterSpacing: px(5),
+          fontSize: tx(24),
+          letterSpacing: tx(5),
           // Pays back the trailing letter space, the same way the eyebrow does.
-          paddingLeft: px(5),
+          paddingLeft: tx(5),
           textTransform: "uppercase",
           textAlign: "center",
           color: STORY_TEXT,
@@ -297,9 +320,9 @@ export async function storyImage(
 
   /*
     The band behind the words. The stacked layouts sit on the page canvas and need none.
-    `banner` paints a solid block, with the ribbon along its top edge; `edge` fades to
-    transparent well before it reaches the middle of the photo, and is dense enough by the eyebrow's line
-    that the small uppercase type on it still reads over a pale pattern.
+    `banner` paints a solid block, with the ribbon along its top edge; `edge` holds full
+    strength behind every line and fades out above them, across the pill, which carries a
+    fill of its own and reads over a pale pattern without a scrim under it.
   */
   const band =
     layout === "banner"
@@ -308,7 +331,7 @@ export async function storyImage(
         ? {
             backgroundImage: floating
               ? `linear-gradient(to top, ${kit.canvas}00 0%, ${kit.canvas}F2 8%, ${kit.canvas}F2 88%, ${kit.canvas}00 100%)`
-              : `linear-gradient(to top, ${kit.canvas} 0%, ${kit.canvas}F2 50%, ${kit.canvas}00 100%)`,
+              : `linear-gradient(to top, ${kit.canvas} 0%, ${kit.canvas}F2 80%, ${kit.canvas}00 100%)`,
           }
         // Left out rather than set to undefined: satori reads every declared style value
         // and an explicit undefined throws while parsing it.
@@ -405,7 +428,7 @@ export async function storyImage(
           flexDirection: "column",
           justifyContent: "flex-end",
           flexGrow: 1,
-          padding: `${px(40)}px ${side}px ${bottom}px`,
+          padding: `${padTop}px ${bandSide}px ${bottom}px`,
         }}
       >
         {text}
