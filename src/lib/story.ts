@@ -49,8 +49,8 @@ export type StoryFormat = keyof typeof STORY_FORMATS;
   This is the one place the design deliberately departs from the pattern it was ported
   from. That site photographs a room, so its layouts darken the photo and set type across
   it. Here the photo IS the product: a gift wrap design under a 95% scrim is a listing
-  nobody can see. So the photo either keeps its own panel or carries a band small enough
-  to leave the pattern legible.
+  nobody can see. So the photo either keeps its own panel or takes the words straight on
+  it, with nothing painted behind them and the contrast carried in a shadow.
 */
 export const LAYOUTS = ["banner", "panel", "edge", "frame"] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -62,7 +62,7 @@ const STACKED_LAYOUTS = ["panel", "frame"] as const;
 export type Part = "wash" | "eyebrow" | "title" | "details";
 
 /** Part of every image's version hash. Bump it whenever the drawing changes, so caches refresh. */
-export const STORY_DESIGN = "s8";
+export const STORY_DESIGN = "s10";
 
 export const platforms = ["tiktok", "instagram"] as const;
 export type Platform = (typeof platforms)[number];
@@ -191,8 +191,8 @@ function kitIdFor(listing: Listing, occasion: string | null, today: PaletteId): 
 
 /*
   The layouts a listing cycles through, from wherever its own seed lands. Wrapping paper
-  repeats, so the pattern a full-bleed layout's words cover still shows above them; a
-  mockup carries one graphic exactly where both bands land.
+  repeats, so the few lines a full-bleed layout sets over it cost the pattern nothing; a
+  mockup carries one graphic exactly where those lines land.
 */
 function rotationFor(listing: Listing, seed: number): readonly Layout[] {
   // Either end, so the mockup cards on a page are not all composed the same way.

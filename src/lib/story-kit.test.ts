@@ -101,11 +101,11 @@ describe("story kits", () => {
 
 describe("ribbon geometry", () => {
   /*
-    The band draws the ribbon along its own top edge, so there is no longer a second copy
-    of the band's geometry that could disagree with it. What is left to pin is which
-    layouts carry one and how thick it is.
+    The ribbon is drawn as a row of the words themselves, above them on `panel` and below
+    them on `banner`, so there is no second copy of their geometry that could disagree
+    with it. What is left to pin is which layouts carry one and how thick it is.
   */
-  it("marks the seam on the two layouts that have one", () => {
+  it("marks the two layouts that carry one", () => {
     expect([...LAYOUTS].filter(hasRibbon).sort()).toEqual(["banner", "panel"]);
   });
 
@@ -126,7 +126,10 @@ describe("the band, as drawn", () => {
   const { width, height } = STORY_FORMATS.story;
   /** Where the strip a phone's own UI covers begins. */
   const RESERVE_TOP = height - Math.round(height * STORY_BOTTOM_SAFE);
-  const PARTS: Part[] = ["wash", "eyebrow", "title", "details"];
+  /* A full-bleed layout paints nothing, so its wash layer is empty in every one of them
+     and has no rows for the guards below to judge. That it draws none is its own guard
+     further down, where an empty wash is the thing asserted rather than the thing skipped. */
+  const TEXT_PARTS: Part[] = ["eyebrow", "title", "details"];
   /*
     The pair that drives the band highest, found by rendering the catalog's 30 longest
     names: it is how a name WRAPS that matters, not how long it is, and this one reaches
@@ -244,15 +247,64 @@ describe("the band, as drawn", () => {
     /* The ribbon is the only thing drawn in the kit's near-white, and it is the one band
        colour a dark canvas can never be mistaken for. */
     const lightAt = (y: number) => Math.min(at(y, 0), at(y, 1), at(y, 2));
+    /** How much of a row is opaque. The ribbon spans the frame; a line of type never does. */
+    const coverAt = (y: number) => {
+      let on = 0;
+      let seen = 0;
+      for (let x = 0; x < info.width; x += 3) {
+        seen++;
+        if (data[(y * info.width + x) * 4 + 3] > 200) on++;
+      }
+      return on / seen;
+    };
+    /** The darkest pixel anywhere on a row, which on a white photo is the shadow or nothing. */
+    const darkAt = (y: number) => {
+      let min = 255;
+      for (let x = 0; x < info.width; x += 3) {
+        const i = (y * info.width + x) * 4;
+        min = Math.min(min, Math.max(data[i], data[i + 1], data[i + 2]));
+      }
+      return min;
+    };
     let top = -1;
     let bot = -1;
+    /* The words throw a shadow tens of pixels past the letters, which is ink for a crop
+       and halo for everything else. `solid` is where the letters themselves are. */
+    let solidTop = -1;
+    let solidBot = -1;
     for (let y = 0; y < info.height; y++) {
-      if (alphaAt(y) > 8) {
+      const a = alphaAt(y);
+      if (a > 8) {
         if (top < 0) top = y;
         bot = y;
       }
+      if (a > 200) {
+        if (solidTop < 0) solidTop = y;
+        solidBot = y;
+      }
     }
-    return { top, bot, alphaAt, lightAt };
+    return { top, bot, solidTop, solidBot, alphaAt, lightAt, darkAt, coverAt };
+  }
+
+  /** A stand-in in one flat color, for reading what the card draws onto the photo. */
+  async function flat(w: number, h: number, background: string) {
+    const png = await sharp({ create: { width: w, height: h, channels: 3 as const, background } })
+      .png()
+      .toBuffer();
+    return { dataUrl: `data:image/png;base64,${png.toString("base64")}`, width: w, height: h };
+  }
+
+  /** The rows the letters of every text layer land on, taken together, shadow excluded. */
+  async function wordRows(layout: Layout, opts: Parameters<typeof drawn>[2] = {}) {
+    let top = Infinity;
+    let bot = -1;
+    for (const part of ["eyebrow", "title", "details"] as Part[]) {
+      const ink = await drawn(layout, part, opts);
+      expect(ink.solidTop, `${layout} ${part} drew nothing`).toBeGreaterThan(-1);
+      top = Math.min(top, ink.solidTop);
+      bot = Math.max(bot, ink.solidBot);
+    }
+    return { top, bot };
   }
 
   /*
@@ -264,7 +316,7 @@ describe("the band, as drawn", () => {
   for (const layout of ["banner", "edge"] as const) {
     it(`keeps every ${layout} layer inside the box the video crops to`, async () => {
       const box = bandBox(layout, width, height)!;
-      for (const part of PARTS) {
+      for (const part of TEXT_PARTS) {
         const { top } = await drawn(layout, part);
         expect(top, `${layout} ${part} drew nothing`).toBeGreaterThan(-1);
         expect(top, `${layout} ${part} draws above the crop box`).toBeGreaterThanOrEqual(box.top);
@@ -273,12 +325,12 @@ describe("the band, as drawn", () => {
   }
 
   /*
-    The reserve is space the band sits above, not padding it paints over. Spent as padding
-    it put a fifth of every story card under a band with nothing in it.
+    The strip the phone's own UI covers. A full-bleed layout sits above it and draws
+    nothing in it, so a line that lands there is a line nobody reads.
   */
   for (const layout of ["banner", "edge"] as const) {
     it(`holds every ${layout} layer out of the reserve`, async () => {
-      for (const part of PARTS) {
+      for (const part of TEXT_PARTS) {
         const { bot } = await drawn(layout, part);
         expect(bot, `${layout} ${part} drew nothing`).toBeGreaterThan(-1);
         expect(bot, `${layout} ${part} reaches into the reserve`).toBeLessThanOrEqual(RESERVE_TOP);
@@ -287,113 +339,124 @@ describe("the band, as drawn", () => {
   }
 
   /*
-    Named rather than derived from the padding the band reads, and bounded both ways: on a
-    full-bleed layout this gap is photo the card covered to print nothing, so a floor alone
-    let it grow back to the size this was cut from. `banner` is the one with a hard top
-    edge to measure from, and the ribbon is drawn on it rather than inside the padding.
+    The guard the design now rests on. A full-bleed layout paints nothing behind its words:
+    three fills were tried over the product in turn, a solid block, a gradient, and a slab
+    floating clear of the reserve, and every one of them read as something laid across the
+    design. `wash` is the layer each of them was drawn on, so an empty one is the proof
+    that none has grown back. The ribbon rides with the words now, not here.
   */
-  it("leaves the band its own padding around the words, and no more", async () => {
-    const scrim = await drawn("banner", "wash");
-    const first = await drawn("banner", "eyebrow");
-    const last = await drawn("banner", "details");
-
-    const above = first.top - scrim.top - ribbonThickness(width, height);
-    expect(above, `the band covers ${above}px of photo above its first line`).toBeGreaterThanOrEqual(24);
-    expect(above, `the band covers ${above}px of photo above its first line`).toBeLessThanOrEqual(38);
-
-    const below = scrim.bot - last.bot;
-    expect(below, `the words sit ${below}px off the band's edge`).toBeGreaterThanOrEqual(52);
-    expect(below, `the words sit ${below}px off the band's edge`).toBeLessThanOrEqual(70);
-  }, 60000);
+  for (const layout of ["banner", "edge"] as const) {
+    it(`paints nothing behind a ${layout} layout's words`, async () => {
+      const { top } = await drawn(layout, "wash");
+      expect(top, `${layout} draws a wash over the product`).toBe(-1);
+    }, 60000);
+  }
 
   /*
-    What the band costs the product, which is why the full-bleed layouts set their type
-    down at all. A band is as tall as its own words, so nothing else stops it growing: on
-    this copy it reached 58% of the square, with the gift it was selling cut off under it.
-    The sizes in `story-image.tsx` are tuned to clear this, so raising any of them, or the
-    copy limits in `design-line.ts` and `pinterest.ts`, lands here.
+    What the words cost the product. Nothing is painted behind them any more, so this is no
+    longer a scrim's bill, but a name that wrapped to five lines would still walk up the
+    design and nothing else bounds how far. The sizes in `story-image.tsx` are tuned to
+    clear this, so raising any of them, or the copy limits in `design-line.ts` and
+    `pinterest.ts`, lands here.
 
     The ceiling lives here rather than in the module it judges, because nothing reads it
-    while drawing and a band measured against a constant it was drawn from would hold
+    while drawing and a footprint measured against a constant it was drawn from would hold
     however wrong that constant is. The square is shorter, so it gives up more of itself to
-    the same words. This copy draws 37.3% and 28.6%: the slack is for the type, not the
-    padding, which the gaps above pin on their own.
+    the same words, and `banner` runs two points over `edge` because its ribbon is one of
+    the rows measured. This copy draws 32.3% and 28.5% on the square, 25.4% and 23.0% on
+    the story; the everyday card below draws 15.0% and 12.6%.
   */
-  const BAND_SHARE = { square: 0.4, story: 0.32 };
+  const WORDS_SHARE = { square: 0.35, story: 0.28 };
 
   for (const format of ["square", "story"] as const) {
     for (const layout of ["banner", "edge"] as const) {
-      it(`holds a ${format} ${layout} band inside its share of the frame`, async () => {
+      it(`holds a ${format} ${layout} card's words inside their share of the frame`, async () => {
         const size = STORY_FORMATS[format];
-        const { top, bot } = await drawn(layout, "wash", { size });
+        const { top, bot } = await wordRows(layout, { size });
         const share = (bot - top + 1) / size.height;
-        expect(share, `the band covers ${(share * 100).toFixed(1)}% of the frame`).toBeLessThanOrEqual(
-          BAND_SHARE[format]
+        expect(share, `the words cover ${(share * 100).toFixed(1)}% of the frame`).toBeLessThanOrEqual(
+          WORDS_SHARE[format]
         );
-      }, 60000);
+      }, 90000);
     }
   }
 
   /*
     The same rule on the card the shop actually posts, which the longest copy cannot speak
-    for. It is also the only guard on the band's own side margin: a wider measure wraps a
-    name in fewer lines, and the copy above wraps the same at either width. `edge` starts a
-    point lower than `banner` because it carries no ribbon, so one ceiling for both would
-    leave its own guard almost nothing to catch.
+    for. It is also the only guard on the words' own side margin: a wider measure wraps a
+    name in fewer lines, and the copy above wraps the same at either width.
+
+    A ceiling each, because `banner` carries the ribbon and `edge` does not. One figure for
+    both would have to clear `banner` at 15.0%, which leaves `edge` at 12.6% so much room
+    that widening the margin back to a stacked column's would slip under it unnoticed.
   */
-  const EVERYDAY_SHARE = { banner: 0.2, edge: 0.19 };
+  const EVERYDAY_SHARE = { banner: 0.17, edge: 0.14 };
 
   for (const layout of ["banner", "edge"] as const) {
-    it(`holds a story ${layout} band inside its share of the frame on everyday copy`, async () => {
-      const { top, bot } = await drawn(layout, "wash", EVERYDAY);
+    it(`holds a story ${layout} card's words inside their share on everyday copy`, async () => {
+      const { top, bot } = await wordRows(layout, EVERYDAY);
       const share = (bot - top + 1) / height;
-      expect(share, `the band covers ${(share * 100).toFixed(1)}% of the frame`).toBeLessThanOrEqual(
+      expect(share, `the words cover ${(share * 100).toFixed(1)}% of the frame`).toBeLessThanOrEqual(
         EVERYDAY_SHARE[layout]
       );
-    }, 60000);
+    }, 90000);
   }
 
   /*
-    What the scrim is for: full strength behind every line, whatever the photo under it.
-    The fade is a share of the band's height while the padding around the words is a fixed
-    length, so the longest copy is the one that can slide a line into it. Both formats are
-    drawn, because they take different branches of the gradient and for a long time only
-    the story was rendered here, which left the square's own stops unmeasured.
+    What replaced the scrim. White type on a white product is the case a fill used to cover
+    for, so the card is drawn over a plain white shot and the rows the name lands on are
+    read back: each one has to carry something far darker than the photo, which on this
+    shot can only be the shadow. Drop `pop` and every row here reads back the photo's own
+    white. Both full-bleed layouts, because neither has anything else to fall back on.
   */
-  for (const format of ["square", "story"] as const) {
-    it(`keeps a ${format} edge scrim solid behind the words`, async () => {
-      const size = STORY_FORMATS[format];
-      const scrim = await drawn("edge", "wash", { size });
-      for (const part of ["title", "details"] as Part[]) {
-        const ink = await drawn("edge", part, { size });
-        expect(scrim.alphaAt(ink.top), `${part} starts on a scrim that has faded`).toBeGreaterThanOrEqual(230);
-        expect(scrim.alphaAt(ink.bot), `${part} ends on a scrim that has faded`).toBeGreaterThanOrEqual(230);
+  for (const layout of ["banner", "edge"] as const) {
+    it(`keeps a ${layout} card's name legible on a white product`, async () => {
+      const shot = await flat(1080, 1920, "#FFFFFF");
+      const ink = await drawn(layout, "title");
+      const card = await drawn(layout, undefined, { photo: shot });
+      /* The white shot really landed. Without this the kit's near-black canvas would read
+         back dark on every row and carry the whole guard on its own, which is how this
+         test would go on passing after `pop` was deleted. */
+      expect(card.darkAt(Math.round(height * 0.3)), "the white stand-in never rendered")
+        .toBeGreaterThan(240);
+      /* The letters' own rows, not the halo around them: a reader looking for the name
+         looks here, and here is where white on white disappears without the shadow. */
+      for (let y = ink.solidTop; y <= ink.solidBot; y++) {
+        expect(card.darkAt(y), `row ${y} of the name has nothing behind it`).toBeLessThan(170);
       }
     }, 60000);
   }
 
-  /* Only a story floats clear of the strip a phone's UI covers, so only a story fades at
-     its foot; a square card's band runs to the frame's own edge. */
-  it("fades the edge scrim out before the reserve", async () => {
-    const scrim = await drawn("edge", "wash");
-    expect(scrim.alphaAt(RESERVE_TOP - 2), "the scrim runs solid into the reserve").toBeLessThan(120);
-  }, 60000);
-
   /*
-    The ribbon is the band's top edge. Nothing else here would notice it moving to the foot
-    of the band or appearing on all four layers, because the band's own bounds do not change
-    either way. It is the one near-white thing drawn, so a light row is the ribbon.
+    The ribbon used to be the band's top edge; with the band gone it is a rule under the
+    last line, which is the one place a bar across a full-bleed card costs the design
+    nothing. It rides the `details` layer so an animated story brings it in with the last
+    line instead of hanging it over the photo on its own for the half second before any
+    words arrive. It is the one near-white thing drawn, so a light row is the ribbon.
   */
-  it("draws the ribbon along the band's top edge, on the wash layer only", async () => {
-    const thickness = ribbonThickness(width, height);
-    const scrim = await drawn("banner", "wash");
+  it("draws the ribbon under the last line, on the details layer", async () => {
+    const details = await drawn("banner", "details");
+    const words = await drawn("banner", "title");
 
-    expect(scrim.lightAt(scrim.top + 2), "the band's top edge is not the ribbon").toBeGreaterThan(200);
-    expect(scrim.lightAt(scrim.top + thickness + 6), "the ribbon runs past its own thickness").toBeLessThan(120);
-    expect(scrim.lightAt(scrim.bot - 2), "the ribbon is drawn at the foot of the band").toBeLessThan(120);
+    /* The ribbon is the one thing on the layer that runs the width of the frame. Its own
+       near-white is no help here: the wordmark above it is drawn in the same colour. */
+    let ribbonTop = -1;
+    for (let y = details.top; y <= details.bot; y++) {
+      if (details.coverAt(y) > 0.9) {
+        ribbonTop = y;
+        break;
+      }
+    }
+    expect(ribbonTop, "no ribbon is drawn under the last line").toBeGreaterThan(-1);
+    expect(ribbonTop, "the ribbon is drawn over the words").toBeGreaterThan(words.solidBot);
+    expect(ribbonTop + ribbonThickness(width, height) - 1, "the ribbon reaches into the reserve")
+      .toBeLessThanOrEqual(RESERVE_TOP);
 
-    const title = await drawn("banner", "title");
-    expect(title.alphaAt(scrim.top + 2), "the ribbon is drawn on a text layer too").toBeLessThanOrEqual(8);
+    for (const part of ["wash", "title"] as Part[]) {
+      const other = await drawn("banner", part);
+      expect(other.coverAt(ribbonTop + 2), `the ribbon is drawn on the ${part} layer too`)
+        .toBeLessThan(0.9);
+    }
   }, 60000);
 
   /*

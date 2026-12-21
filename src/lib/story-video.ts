@@ -53,7 +53,14 @@ const FFMPEG = path.join(process.cwd(), "node_modules/@ffmpeg-installer/linux-x6
 */
 const FPS = 24;
 
-/** The layers drawn separately so each can move on its own. The order is inputs [1] to [4]. */
+/*
+  The layers drawn separately so each can move on its own. The order is inputs [1] to [4].
+
+  `wash` is empty on both animated layouts: neither paints anything behind its words, and
+  the ribbon rides `details`. It is still rendered and composited, because dropping an
+  input would renumber the whole graph for a pass that costs a transparent crop, but
+  nothing is expected to appear on it.
+*/
 const PARTS: Part[] = ["wash", "eyebrow", "title", "details"];
 
 /**

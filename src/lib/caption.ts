@@ -75,7 +75,7 @@ const SPARKLE = "✨";
  * How long a caption's design sentence can run.
  *
  * Longer than the card's 150, because a caption is a paragraph in a feed rather than type
- * inside a band. Still capped: past this the description's own tail of bullet points and
+ * set over a product shot. Still capped: past this the description's own tail of bullet points and
  * keyword lists starts coming through.
  */
 const CAPTION_LINE_MAX = 200;
