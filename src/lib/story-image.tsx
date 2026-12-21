@@ -2,9 +2,9 @@
  * The branded image a story card saves, in both formats and in every layout.
  *
  * The composition rule here is the opposite of a travel or property card: the photo is
- * the product, not the setting, so no layout covers the design with a scrim heavy enough
- * to read type over. Either the photo keeps its own area and the words sit beside it, or
- * the words sit on a band small enough to leave the pattern legible.
+ * the product, not the setting, so nothing is ever painted over the design to read type
+ * against. Either the photo keeps its own area and the words sit beside it, or the words
+ * sit straight on the photo and carry their own contrast in a shadow.
  *
  * A `part` draws one layer alone on a transparent canvas, in exactly the place the still
  * puts it, so an animated story can move the layers independently over the same photo.
@@ -85,7 +85,7 @@ const PHOTO_SHARE: Record<"panel" | "frame", { story: number; square: number }> 
  * lines, while the eyebrow, the sentence and the wordmark are one line however they are
  * set and are the first to stop reading at the size a feed shows them.
  *
- * `story-kit.test.ts` holds the band these produce under its share of the frame.
+ * `story-kit.test.ts` holds the words these produce under their share of the frame.
  */
 const BAND_TYPE = { name: 0.75, note: 0.84 } as const;
 
@@ -110,12 +110,12 @@ const LANDSCAPE = 1.3;
 const BAND_BOUND = 0.68;
 
 /**
- * The box a full-bleed layout's words are guaranteed to fall inside, not the band itself.
+ * The box a full-bleed layout's words are guaranteed to fall inside.
  *
  * Exported because the video crops each text layer to it before compositing it. Looping a
  * full 1080x1920 RGBA layer through ffmpeg costs about three times what this strip does,
- * and a band only ever draws in the lower part of it. `story-kit.test.ts` renders the
- * longest name there is and holds the band inside it.
+ * and the words only ever draw in the lower part of it. `story-kit.test.ts` renders the
+ * longest name there is and holds them inside it.
  */
 export function bandBox(layout: Layout, width: number, height: number) {
   if (layout === "panel" || layout === "frame") return null;
@@ -135,6 +135,26 @@ const RIBBON_SEGMENTS = 18;
 const RIBBON_HEIGHT = 14;
 
 /**
+ * The shadow that carries the words where they are set straight onto the photo.
+ *
+ * A full-bleed layout paints nothing behind its type, so legibility has to come from the
+ * letters themselves: a tight dark edge that holds them apart from a busy pattern, under
+ * a wide soft one that darkens the photo just enough for white to read on a pale print.
+ */
+function textPop(px: (n: number) => number): string {
+  /* Three, and none of them wide. Every shadow is its own filter pass and resvg pads the
+     filter region by the square of the radius, so a fourth at 30px cost more to raster
+     than the other three together and bought contrast the tight ones already hold. */
+  return [
+    // Offset nothing, so it rings a letter rather than hanging under it: the rows where a
+    // name thins to one stroke have no shadow of their own to sit against otherwise.
+    `0 0 ${px(8)}px rgba(12,24,18,0.98)`,
+    `0 ${px(1)}px ${px(3)}px rgba(12,24,18,0.92)`,
+    `0 ${px(2)}px ${px(12)}px rgba(12,24,18,0.82)`,
+  ].join(", ");
+}
+
+/**
  * What every drawn length is scaled by: the format's width, opened up on the taller
  * canvas. One definition, so retuning a story's type cannot leave the ribbon behind.
  */
@@ -143,11 +163,14 @@ function formatScale(width: number, height: number): number {
 }
 
 /**
- * The layouts whose words meet the photo on a hard edge, which the ribbon marks.
+ * The layouts that carry the gift-wrap ribbon, and where each one puts it.
  *
- * `edge` fades into the photo and `frame` floats above a wash, so neither has one. The
- * ribbon is drawn as the first row of the words themselves, so it lands on that edge
- * without a second copy of the band's geometry that could fall out of step with it.
+ * On `panel` it is the seam the photo ends on, drawn as the first row of the words. On
+ * `banner`, which paints nothing, it is a rule under the last line instead: the one place
+ * a bar across a full-bleed card costs the design nothing. `edge` and `frame` have none.
+ *
+ * Either way it is a row of the words themselves, so it cannot fall out of step with a
+ * second copy of their geometry.
  */
 export function hasRibbon(layout: Layout): boolean {
   return layout === "banner" || layout === "panel";
@@ -172,28 +195,34 @@ export async function storyImage(
   const shown = (p: Part) => (part && part !== p ? 0 : 1);
   const paint = shown("wash") === 1;
   const stacked = layout === "panel" || layout === "frame";
-  /* Type and the gaps between its lines, set down where the band draws over the photo.
-     `tn` is the name's own scale, which buys the band whole wrapped lines rather than px. */
+  /* The ribbon rides the layer it belongs to. Under the words on a full-bleed card it is
+     part of them, so an animated story brings it in with the last line rather than leaving
+     a bare rule over the design for the half second before any words arrive. On `panel` it
+     is the seam the photo ends on, which is there from the first frame. */
+  const ribbonOn = stacked ? shown("wash") : shown("details");
+  /* Type and the gaps between its lines, set down where the words sit on the photo.
+     `tn` is the name's own scale, which saves whole wrapped lines rather than pixels. */
   const tx = (n: number) => Math.round(n * k * (stacked ? 1 : BAND_TYPE.note));
   const tn = (n: number) => Math.round(n * k * (stacked ? 1 : BAND_TYPE.name));
 
   const side = px(76);
-  /* The band's own side margin, narrower than a stacked column's. A wider measure wraps
-     the name in fewer lines, and on a full-bleed layout every wrapped line is photo. */
+  /* The full-bleed side margin, narrower than a stacked column's. A wider measure wraps
+     the name in fewer lines, and on a full-bleed layout every wrapped line is over photo. */
   const bandSide = stacked ? side : px(56);
-  /* Space the full-bleed band sits ABOVE rather than paints over. Spent as padding it
-     was a fifth of every story card covered for nothing. */
+  /* The strip at the foot of a story that the phone's own UI covers. `foot` holds it open. */
   const reserve = story ? Math.round(height * STORY_BOTTOM_SAFE) : px(64);
   const top = story ? Math.round(height * STORY_TOP_SAFE) : px(56);
   const photoHeight = stacked
     ? Math.round(height * PHOTO_SHARE[layout][story ? "story" : "square"])
     : height;
-  // A band floats clear of the reserve on a story, where a phone's UI sits in it.
+  // A full-bleed band on a story holds its words clear of the strip the phone's UI covers.
   const floating = !stacked && story;
-  /* Enough to keep the last line off the band's own edge, and no more: over a photo this
-     gap is product nobody can see, where a stacked column spends it on empty canvas. */
-  const bottom = stacked ? reserve : px(46);
+  /* The last line clears the phone's UI on a story and sits on plain padding on a square.
+     A stacked column spends the same gap on its own canvas rather than on the photo. */
+  const bottom = stacked || floating ? reserve : px(46);
   const padTop = stacked ? px(40) : px(28);
+  /* Set straight onto the photo, the full-bleed words carry their own contrast. */
+  const pop = stacked ? {} : { textShadow: textPop(px) };
 
   /* `cover` on a landscape shot crops its edges, which are margin on a flat-lay;
      `contain` keeps the whole product. A full-bleed box never changes shape, so only a
@@ -255,6 +284,7 @@ export async function storyImage(
         color: STORY_TEXT,
         maxWidth: width - bandSide * 2,
         opacity: shown("title"),
+        ...pop,
       }}
     >
       {title}
@@ -283,8 +313,11 @@ export async function storyImage(
             lineHeight: 1.35,
             textAlign: "center",
             color: STORY_TEXT,
-            opacity: 0.88,
+            // Held back from the name on a canvas of its own; over a photo it needs all
+            // the weight it has, and the shadow does the separating instead.
+            opacity: stacked ? 0.88 : 1,
             maxWidth: width - bandSide * 2,
+            ...pop,
           }}
         >
           {lines.join("  ·  ")}
@@ -302,7 +335,8 @@ export async function storyImage(
           textTransform: "uppercase",
           textAlign: "center",
           color: STORY_TEXT,
-          opacity: 0.75,
+          opacity: stacked ? 0.75 : 0.95,
+          ...pop,
         }}
       >
         designthathits.com
@@ -317,25 +351,6 @@ export async function storyImage(
       {details}
     </div>
   );
-
-  /*
-    The band behind the words. The stacked layouts sit on the page canvas and need none.
-    `banner` paints a solid block, with the ribbon along its top edge; `edge` holds full
-    strength behind every line and fades out above them, across the pill, which carries a
-    fill of its own and reads over a pale pattern without a scrim under it.
-  */
-  const band =
-    layout === "banner"
-      ? { background: paint ? kit.canvas : "transparent" }
-      : layout === "edge" && paint
-        ? {
-            backgroundImage: floating
-              ? `linear-gradient(to top, ${kit.canvas}00 0%, ${kit.canvas}F2 8%, ${kit.canvas}F2 88%, ${kit.canvas}00 100%)`
-              : `linear-gradient(to top, ${kit.canvas} 0%, ${kit.canvas}F2 80%, ${kit.canvas}00 100%)`,
-          }
-        // Left out rather than set to undefined: satori reads every declared style value
-        // and an explicit undefined throws while parsing it.
-        : {};
 
   /*
     Every layer is a sibling of one column, with no fragments and no `flex` shorthand.
@@ -384,10 +399,11 @@ export async function storyImage(
   );
 
   /*
-    The seam between the photo and the words, drawn as the first row of the words rather
-    than as a layer placed at a share of the frame. It is laid out in every part render and
-    coloured only in the `wash` one, so the band an animated story's four layers measure
-    themselves against is the same height in all of them.
+    The gift-wrap ribbon. On `panel` it is the seam between the photo and the canvas below
+    it; on `banner`, which paints nothing, it is a rule under the last line instead, where
+    it marks the words as a block without standing between the reader and the design. It
+    is laid out in every part render and colored only in its own one, so the box an
+    animated story's four layers measure themselves against is the same in all of them.
   */
   const thickness = hasRibbon(layout) ? px(RIBBON_HEIGHT) : 0;
   const ribbonColors = ribbonFor(kit);
@@ -400,13 +416,20 @@ export async function storyImage(
             display: "flex",
             width: width / RIBBON_SEGMENTS,
             height: thickness,
-            background: paint ? ribbonColors[i % ribbonColors.length] : "transparent",
+            background: ribbonOn === 1 ? ribbonColors[i % ribbonColors.length] : "transparent",
           }}
         />
       ))}
     </div>
   );
 
+  /*
+    Nothing is painted behind a full-bleed layout's words. A fill there costs the product
+    it is drawn over whatever shape it takes: a solid block, a gradient and a floating slab
+    were all tried, and every one of them read as something laid across the design. The
+    words carry themselves on `pop` instead, and the photo stays whole. A stacked layout
+    needs no fill either, having a canvas of its own.
+  */
   const words = (
     <div
       key="words"
@@ -414,25 +437,28 @@ export async function storyImage(
         display: "flex",
         flexDirection: "column",
         // Stacked: take whatever the photo left, so the words can never print over it.
-        // Full-bleed: a band as tall as its own words, held clear of the story reserve.
+        // Full-bleed: sit at the frame's foot and be as tall as the words need.
         ...(stacked
           ? { flexGrow: 1 }
-          : { position: "absolute" as const, left: 0, bottom: floating ? reserve : 0, width }),
-        ...band,
+          : { position: "absolute" as const, left: 0, bottom: 0, width }),
       }}
     >
-      {ribbon}
+      {stacked && ribbon}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
           justifyContent: "flex-end",
           flexGrow: 1,
-          padding: `${padTop}px ${bandSide}px ${bottom}px`,
+          // Full-bleed: just the gap to the ribbon under it, since `foot` holds the reserve.
+          padding: `${padTop}px ${bandSide}px ${stacked ? bottom : px(20)}px`,
         }}
       >
         {text}
       </div>
+      {!stacked && ribbon}
+      {/* The strip the phone's UI covers, held open under the words rather than written in. */}
+      {!stacked && <div key="foot" style={{ display: "flex", height: bottom }} />}
     </div>
   );
 

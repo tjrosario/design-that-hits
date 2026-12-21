@@ -98,12 +98,12 @@ export function kitFor(id: KitId): StoryKit {
 }
 
 /**
- * The ribbon under a card's photo, as a repeating run of colours.
+ * The card's ribbon, as a repeating run of colors.
  *
- * Gift wrap is the shop's main product and a ribbon is what gift wrap comes with, so the
- * seam between photo and words is a band of the kit's own two accents alternating with
- * the body colour. It also does a job the old 6px rule did not: it tells the eye the
- * photo has ended, which matters when a pale design runs right to the band.
+ * Gift wrap is the shop's main product and a ribbon is what gift wrap comes with, so it
+ * is drawn as the kit's own two accents alternating with the body color. On `panel` it
+ * marks the seam where the photo ends, which matters when a pale design runs right to it;
+ * on `banner` it rules off the words instead, with the design showing on both sides.
  */
 export function ribbonFor(kit: StoryKit): string[] {
   return [kit.brand, STORY_TEXT, kit.strong, STORY_TEXT];

@@ -15,6 +15,14 @@ import { storyImage } from "@/lib/story-image";
 // The font reads and the photo fetch both need Node.
 export const runtime = "nodejs";
 
+/*
+  A full-bleed card sets its type straight on the photo and carries the contrast in a
+  three-layer shadow, and every shadow is a Gaussian blur resvg rasters over a padded
+  filter region. That is most of a render here, on top of a catalog read and a remote
+  photo fetch, so the platform's own 10s default leaves a cold start nothing to spare.
+*/
+export const maxDuration = 30;
+
 const CACHE_OK = "public, max-age=31536000, immutable";
 const CACHE_FAIL = "no-store";
 
