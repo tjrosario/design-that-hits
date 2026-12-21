@@ -223,6 +223,13 @@ export async function storyImage(
   const padTop = stacked ? px(40) : px(28);
   /* Set straight onto the photo, the full-bleed words carry their own contrast. */
   const pop = stacked ? {} : { textShadow: textPop(px) };
+  /* `edge` sets its words against the left margin, where every other layout centers them.
+     With no fill behind either of them, the two full-bleed layouts were the same card but
+     for a 16px ribbon, and alignment buys a second composition without costing the photo
+     a pixel. One reads as a brand card, the other as an editorial caption. */
+  const flush = layout === "edge";
+  const align = flush ? "flex-start" : "center";
+  const textAlign = flush ? ("left" as const) : ("center" as const);
 
   /* `cover` on a landscape shot crops its edges, which are margin on a flat-lay;
      `contain` keeps the whole product. A full-bleed box never changes shape, so only a
@@ -280,7 +287,7 @@ export async function storyImage(
         fontSize: tn(layout === "frame" ? 62 : 70),
         lineHeight: 1.1,
         letterSpacing: "-0.015em",
-        textAlign: "center",
+        textAlign,
         color: STORY_TEXT,
         maxWidth: width - bandSide * 2,
         opacity: shown("title"),
@@ -296,7 +303,7 @@ export async function storyImage(
       style={{
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
+        alignItems: align,
         marginTop: tx(26),
         opacity: shown("details"),
       }}
@@ -311,7 +318,7 @@ export async function storyImage(
             // where the soft palette tone measured close to its background.
             fontSize: tx(28),
             lineHeight: 1.35,
-            textAlign: "center",
+            textAlign,
             color: STORY_TEXT,
             // Held back from the name on a canvas of its own; over a photo it needs all
             // the weight it has, and the shadow does the separating instead.
@@ -330,10 +337,11 @@ export async function storyImage(
           fontFamily: "Poppins",
           fontSize: tx(24),
           letterSpacing: tx(5),
-          // Pays back the trailing letter space, the same way the eyebrow does.
-          paddingLeft: tx(5),
+          // Pays back the trailing letter space, the same way the eyebrow does. Flush
+          // left there is nothing to pay back: it would just indent the line.
+          paddingLeft: flush ? 0 : tx(5),
           textTransform: "uppercase",
-          textAlign: "center",
+          textAlign,
           color: STORY_TEXT,
           opacity: stacked ? 0.75 : 0.95,
           ...pop,
@@ -345,7 +353,7 @@ export async function storyImage(
   );
 
   const text = (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: align }}>
       {label}
       {heading}
       {details}

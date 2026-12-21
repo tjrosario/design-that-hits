@@ -257,6 +257,15 @@ describe("the band, as drawn", () => {
       }
       return on / seen;
     };
+    /** The leftmost opaque column anywhere in the layer, which is the margin it is set to. */
+    const inkLeft = () => {
+      for (let x = 0; x < info.width; x++) {
+        for (let y = 0; y < info.height; y++) {
+          if (data[(y * info.width + x) * 4 + 3] > 200) return x;
+        }
+      }
+      return -1;
+    };
     /** The darkest pixel anywhere on a row, which on a white photo is the shadow or nothing. */
     const darkAt = (y: number) => {
       let min = 255;
@@ -283,7 +292,7 @@ describe("the band, as drawn", () => {
         solidBot = y;
       }
     }
-    return { top, bot, solidTop, solidBot, alphaAt, lightAt, darkAt, coverAt };
+    return { top, bot, solidTop, solidBot, alphaAt, lightAt, darkAt, coverAt, inkLeft };
   }
 
   /** A stand-in in one flat color, for reading what the card draws onto the photo. */
@@ -401,6 +410,22 @@ describe("the band, as drawn", () => {
       );
     }, 90000);
   }
+
+  /*
+    The two full-bleed layouts paint nothing, so alignment is the whole of what tells them
+    apart: `edge` sets its words against the left margin, `banner` centers them. Measured
+    on the eyebrow pill, which is one short opaque block and the only line whose left edge
+    cannot be moved by how the name happens to wrap. It draws at 58px flush and 378px
+    centered, so the two bounds are nowhere near each other and neither is a mirror of the
+    margin: 58 is under `bandSide` because the pill is tilted and its corner leads.
+  */
+  it("sets an edge card's words flush left and a banner card's centered", async () => {
+    const left = (await drawn("edge", "eyebrow")).inkLeft();
+    const middle = (await drawn("banner", "eyebrow")).inkLeft();
+
+    expect(left, `edge's pill starts at ${left}px`).toBeLessThanOrEqual(80);
+    expect(middle, `banner's pill starts at ${middle}px`).toBeGreaterThanOrEqual(300);
+  }, 60000);
 
   /*
     What replaced the scrim. White type on a white product is the case a fill used to cover
