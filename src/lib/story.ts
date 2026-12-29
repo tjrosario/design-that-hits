@@ -13,6 +13,7 @@
 
 import { scenePlan } from "@/lib/scene";
 import { signatureOf } from "@/lib/scene-data";
+import { etsyImageId } from "@/lib/images";
 import { newArrivals } from "@/lib/arrivals";
 import { captionLines, type Angle } from "@/lib/caption";
 import { ctaFor } from "@/lib/cta";
@@ -496,11 +497,6 @@ function shotsFor(listing: Listing): string[] {
     if (!held || (isThumbnail(held) && !isThumbnail(url))) shots.set(key, url);
   }
   return [...shots.values()].slice(0, MAX_SHOTS);
-}
-
-/** The photo's own id in an Etsy image URL, which is the same across its sizes. */
-function etsyImageId(url: string): string | null {
-  return /il_[a-z0-9]+x[a-z0-9]+\.(\d+)/i.exec(url)?.[1] ?? null;
 }
 
 /** Etsy's listing-card size, far too small to fill a 1080-wide frame. */

@@ -16,6 +16,8 @@
 
 import { holidaysFor, type HolidayId } from "@/lib/season";
 import { nextInRotation, startRotation, type RotationKeys } from "@/lib/rotation";
+import { sceneDistance } from "@/lib/scene";
+import { signatureOf } from "@/lib/scene-data";
 import { formatCalendarDate, shopToday, toISODate, weekdayOf, type CalendarDate } from "@/lib/shop-time";
 import type { StoryCard } from "@/lib/story";
 
@@ -101,10 +103,31 @@ function daysInMonth(year: number, month: number): number {
 
 const keyOf = (pick: CalendarPick) => `${pick.card.id}#${pick.version}`;
 
-/* Grouped on the design and remembered per version: two versions of one design are two
-   ways of saying it, so they must not land on neighboring days, but each still earns a
-   turn of its own before either comes round again. */
-const CALENDAR_KEYS: RotationKeys<CalendarPick> = { groupOf: (pick) => pick.card.id, keyOf };
+/** The frame a slot would post, measured, or null where it has not been. */
+const lookOf = (pick: CalendarPick) => signatureOf(pick.card.versions[pick.version]?.photo ?? "");
+
+/*
+  Grouped on the design and remembered per version: two versions of one design are two
+  ways of saying it, so they must not land on neighboring days, but each still earns a
+  turn of its own before either comes round again.
+
+  Ties break on how unlike the last few days a day's candidate looks. That decides every
+  day rather than a few, because a month is 31 picks from a pool of hundreds, so nothing
+  is ever used twice and every slot is equally due: without it the month took the pool in
+  order and proposed 31 opening frames with nine pairs of neighbors sharing a tonal band.
+*/
+const CALENDAR_KEYS: RotationKeys<CalendarPick> = {
+  groupOf: (pick) => pick.card.id,
+  keyOf,
+  // A design is what a reader counts as a repeat, so the month spends them all first.
+  cycleGroups: true,
+  prefer: (pick, recent) => {
+    const now = lookOf(pick);
+    if (!now) return 0;
+    const seen = recent.map(lookOf).filter((look) => look !== null);
+    return seen.length === 0 ? 0 : Math.min(...seen.map((look) => sceneDistance(look, now)));
+  },
+};
 
 export function postingCalendar(cards: StoryCard[], now: Date): CalendarPost[] {
   const today = shopToday(now);

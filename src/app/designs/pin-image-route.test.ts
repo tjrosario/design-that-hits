@@ -9,8 +9,18 @@ const PIXEL = Buffer.from(
   "base64"
 );
 
+/* Only the photo fetches are stubbed. The renderer loads its own WebAssembly through the
+   same global, and handing that a PNG is what aborted the run with "expected magic word
+   00 61 73 6d, found 89 50 4e 47". */
 function stubPhoto(response: () => Response) {
-  vi.stubGlobal("fetch", vi.fn(async () => response()));
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return href.includes("etsystatic.com") ? response() : realFetch(input as RequestInfo, init);
+    })
+  );
 }
 
 afterEach(() => vi.unstubAllGlobals());

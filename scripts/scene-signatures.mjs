@@ -48,11 +48,15 @@ const ETSY_VARIANT = /\/il_[^./]+\./;
 const idOf = (url) => url.match(/\/il_[^./]+\.(\d+)_/)?.[1] ?? null;
 
 async function measure(buffer) {
-  const { data } = await sharp(buffer)
+  /* Forced to three channels: a grayscale JPEG read as RGB would index past the buffer
+     and write NaN, which JSON stores as null and `sceneDistance` then returns NaN for. */
+  const { data, info } = await sharp(buffer)
     .resize(N, N, { fit: "cover" })
+    .toColorspace("srgb")
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
+  if (info.channels !== 3) throw new Error(`expected 3 channels, got ${info.channels}`);
 
   const lum = new Float64Array(N * N);
   let red = 0;
@@ -104,6 +108,13 @@ async function main() {
   const concurrency = Math.max(1, flag("--concurrency", 8));
   const all = args.includes("--all");
 
+  /* `--all` replaces the file rather than adding to it, so capping the same run would
+     write only the cap and drop every frame it did not reach. */
+  if (all && Number.isFinite(limit)) {
+    console.error("--all re-measures the whole catalog and cannot be combined with --limit");
+    process.exit(2);
+  }
+
   const catalog = JSON.parse(await readFile(CATALOG, "utf8"));
   const listings = Array.isArray(catalog) ? catalog : (catalog.listings ?? []);
 
@@ -143,9 +154,13 @@ async function main() {
     }),
   );
 
-  // Sorted, so a re-run produces a diff of only what it added.
-  const sorted = Object.fromEntries(Object.keys(out).sort().map((k) => [k, out[k]]));
-  await writeFile(OUT, `${JSON.stringify(sorted, null, 0)}\n`);
+  /* Sorted and one frame per line, so a re-run's diff is the frames it added rather than
+     the whole file. Written as a single line it was 390 KB of unreadable churn on every
+     sync that landed a listing. */
+  const lines = Object.keys(out)
+    .sort()
+    .map((key) => `  ${JSON.stringify(key)}: ${JSON.stringify(out[key])}`);
+  await writeFile(OUT, `{\n${lines.join(",\n")}\n}\n`);
   console.log(`measured ${done - failed}, failed ${failed}, ${Object.keys(sorted).length} total -> ${path.relative(ROOT, OUT)}`);
 }
 

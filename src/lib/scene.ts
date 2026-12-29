@@ -110,7 +110,7 @@ export interface Shot {
   /** The image URL, which is also its identity within a design. */
   url: string;
   signature: SceneSignature;
-  /** Set where a frame has been named, by `SCENE_OVERRIDES` or by a future labeling pass. */
+  /** Set where a frame has been named by a labeling pass. Nothing sets it yet. */
   type?: SceneType | null;
 }
 
@@ -147,8 +147,10 @@ const SHOT_KEYS: RotationKeys<Shot> = {
   keyOf: (shot) => shot.url,
   /* A different band is not yet a different-looking frame: two frames either side of a
      band edge measured 0.072 apart, which is the seam that made the feed look templated.
-     Preferring the furthest frame among those equally due opens that seam to 0.115. */
-  prefer: (shot, previous) => sceneDistance(shot.signature, previous.signature),
+     Scored against the recent picks rather than the last one, so a run cannot settle into
+     alternating between the two frames furthest apart. */
+  prefer: (shot, recent) =>
+    Math.min(...recent.map((seen) => sceneDistance(shot.signature, seen.signature))),
 };
 
 /**
@@ -205,7 +207,11 @@ export function scenePlan(
   const heroMeasured = measured[0]?.url === photos[0];
   const pool = heroMeasured ? measured : measured.filter((shot) => shot.url !== photos[0]);
 
-  if (pool.length < 2) {
+  /* Enough measured frames to fill the run without repeating, or catalog order instead.
+     Two measured frames and three versions used to print the second one twice while
+     unmeasured frames sat unused, which a capped or partly failed measuring pass makes a
+     normal outcome rather than an exotic one. */
+  if (pool.length < Math.min(count, photos.length)) {
     return Array.from({ length: count }, (_, i) => {
       const photo = photos[i % photos.length];
       const signature = signatureOf(photo);

@@ -319,8 +319,11 @@ describe("postingCalendar, on a pool of a known size", () => {
         // Dec 1-26: held, so the two Christmas designs alternate, each version in turn.
         Array.from({ length: 6 }, () => "x-a#0 x-b#0 x-a#1 x-b#1").join(" "),
         "x-a#0 x-b#0",
-        // Dec 27-31: the hold lets go and the three that waited all month come round.
-        "p-0#2 p-1#0 p-0#0 p-2#0 p-0#1",
+        /* Dec 27-31: the hold lets go and the three that waited all month come round,
+           one each, before anything comes back. `p-0` used to take three of these five
+           days on its three versions while `x-a` and `x-b` sat unposted; a design is what
+           a reader counts as a repeat, so every design is spent before any repeats. */
+        "p-0#2 p-1#0 p-2#0 x-a#1 x-b#1",
       ].join(" ")
     );
   });

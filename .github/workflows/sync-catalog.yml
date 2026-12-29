@@ -45,6 +45,13 @@ jobs:
         if: steps.report.outputs.changed != 'true'
         run: git checkout -- src/data/catalog.json
 
+      # New listings arrive with no measured frames, and a card whose frames are unmeasured
+      # falls back to catalog order, so the scene rotation quietly stops applying to
+      # everything new. Incremental: it only fetches ids the signature file is missing.
+      - name: Measure any new frames
+        if: steps.report.outputs.changed == 'true'
+        run: npm run sync:scenes
+
       - name: Verify the site still builds
         if: steps.report.outputs.changed == 'true'
         # RSS is disabled here so the guard tests the committed catalog, not the live feed.
@@ -57,7 +64,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/data/catalog.json
+          git add src/data/catalog.json src/data/scene-signatures.json
           git commit -m "sync catalog from the etsy feed (${{ steps.report.outputs.summary }})"
           git push
 
