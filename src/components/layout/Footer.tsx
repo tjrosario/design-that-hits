@@ -12,7 +12,7 @@ const glyph = { className: "h-4 w-4", viewBox: "0 0 24 24", fill: "currentColor"
  * Keyed by label rather than chosen in a chain, so a profile added to the list without a
  * mark of its own fails the build instead of quietly wearing another brand's.
  */
-const SOCIAL_MARKS: Record<SocialLabel, ReactNode> = {
+export const SOCIAL_MARKS: Record<SocialLabel, ReactNode> = {
   // Etsy has no common glyph, so its mark is the wordmark letter.
   Etsy: (
     <span className="text-[13px] font-bold leading-none" aria-hidden="true">
@@ -75,7 +75,9 @@ export function Footer() {
             </p>
             {/* rel="me" is the identity marker for these links, and it is what corroborates
                 the Organization sameAs list in the home page's structured data. */}
-            <ul className="flex items-center gap-3 mb-5">
+            {/* Wraps because the row is in a third of a 3-column grid, which cannot grow:
+                five circles need 228px and the column is 216px at a 768px viewport. */}
+            <ul className="flex flex-wrap items-center gap-3 mb-5">
               {SOCIAL_PROFILES.map(({ label, url }) => (
                 <li key={label}>
                   <a
