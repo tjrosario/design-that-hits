@@ -19,6 +19,7 @@ import {
   animatable,
   shopDayStart,
   videoVersion,
+  shotsForVersion,
 } from "@/lib/story";
 import { relevantOccasions } from "@/lib/seasonal";
 import { currentTheme } from "@/lib/season";
@@ -601,10 +602,29 @@ describe("storyVersion", () => {
     expect(storyVersion(edited, 0, "story")).not.toBe(before);
   });
 
-  it("changes when the photo changes, so a relinked design re-renders", async () => {
+  it("changes when the version's photo changes, so a relinked design re-renders", async () => {
     const [card] = await storyCards(DECEMBER);
     const before = storyVersion(card, 0, "square");
-    expect(storyVersion({ ...card, photo: `${card.photo}?v=2` }, 0, "square")).not.toBe(before);
+    const relinked = {
+      ...card,
+      versions: card.versions.map((v, i) => (i === 0 ? { ...v, photo: `${v.photo}?v=2` } : v)),
+    };
+    expect(storyVersion(relinked, 0, "square")).not.toBe(before);
+  });
+
+  /*
+    Versions post different photographs now, so they must hash differently on the photo
+    alone. Hashing the card's photo gave every version of a design one URL, and the first
+    render to land was served to all of them from a year-long immutable cache.
+  */
+  it("differs between two versions that share every word but their photo", async () => {
+    const [card] = await storyCards(DECEMBER);
+    const v0 = card.versions[0];
+    const twin = {
+      ...card,
+      versions: [v0, { ...v0, photo: `${v0.photo}#other` }],
+    };
+    expect(storyVersion(twin, 1, "story")).not.toBe(storyVersion(twin, 0, "story"));
   });
 
   it("is empty for a version that does not exist", async () => {
@@ -617,5 +637,64 @@ describe("formats", () => {
   it("offers the square and the 9:16 story at the sizes the apps want", () => {
     expect(STORY_FORMATS.square).toMatchObject({ width: 1080, height: 1080 });
     expect(STORY_FORMATS.story).toMatchObject({ width: 1080, height: 1920 });
+  });
+});
+
+/*
+  Scenes, as the card hands them to a post.
+
+  The feed read as one template because every version of a design rendered `card.photo`,
+  so a design posted three ways was the same photograph three times. These hold the fix at
+  the level a reader sees it: different frames, led by the hero, and a clip that opens on
+  the frame its own version posts.
+*/
+describe("scenes per version", () => {
+  it("posts a different photograph for each version of a design that has the shots", async () => {
+    const cards = await storyCards(DECEMBER);
+    const several = cards.filter((c) => c.photos.length > 1 && c.versions.length > 1);
+    expect(several.length).toBeGreaterThan(50);
+    for (const card of several) {
+      const photos = card.versions.map((v) => v.photo);
+      expect(new Set(photos).size, `${card.id} posts one photo for ${photos.length} versions`).toBe(
+        photos.length,
+      );
+    }
+  });
+
+  it("leaves a single-shot design on its only photograph rather than failing", async () => {
+    const cards = await storyCards(DECEMBER);
+    for (const card of cards.filter((c) => c.photos.length === 1)) {
+      for (const version of card.versions) expect(version.photo).toBe(card.photos[0]);
+    }
+  });
+
+  it("keeps the hero on the first version, so the product reads at once", async () => {
+    const cards = await storyCards(DECEMBER);
+    for (const card of cards) expect(card.versions[0].photo).toBe(card.photos[0]);
+  });
+
+  it("logs a scene for every version, so a run can be checked by eye", async () => {
+    const cards = await storyCards(DECEMBER);
+    for (const card of cards) {
+      for (const version of card.versions) expect(version.scene).not.toBe("");
+    }
+  });
+
+  it("opens a version's clip on that version's own frame, keeping every shot", async () => {
+    const cards = await storyCards(DECEMBER);
+    const card = cards.find((c) => c.photos.length > 2 && c.versions.length > 1)!;
+    for (let n = 0; n < card.versions.length; n++) {
+      const shots = shotsForVersion(card, n);
+      expect(shots[0]).toBe(card.versions[n].photo);
+      expect([...shots].sort()).toEqual([...card.photos].sort());
+    }
+  });
+
+  /* The clip's bytes change with its order, so two versions that open on different frames
+     must not share a video URL under a year-long immutable cache. */
+  it("gives two versions different video hashes when they open on different frames", async () => {
+    const cards = await storyCards(DECEMBER);
+    const card = cards.find((c) => c.photos.length > 2 && c.versions.length > 1)!;
+    expect(videoVersion(card, 1)).not.toBe(videoVersion(card, 0));
   });
 });

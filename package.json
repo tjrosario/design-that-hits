@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "type-check": "tsc --noEmit",
     "sync:catalog": "node scripts/sync-catalog.mjs",
+    "sync:scenes": "node scripts/scene-signatures.mjs",
     "facets:report": "node scripts/facets-report.mjs",
     "test": "vitest run",
     "test:watch": "vitest"

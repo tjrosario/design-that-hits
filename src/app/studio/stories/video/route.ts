@@ -8,7 +8,7 @@
 
 import { fullSizeImageUrl } from "@/lib/images";
 import { PinPhotoError, fetchPinPhoto } from "@/lib/pin-photo";
-import { animatable, storyCards, videoVersion } from "@/lib/story";
+import { animatable, shotsForVersion, storyCards, videoVersion } from "@/lib/story";
 import { StoryVideoError, storyVideo } from "@/lib/story-video";
 
 // ffmpeg, the font reads and the photo fetch all need Node.
@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     to animate and the request fails the way it always has.
   */
   const fetched = await Promise.all(
-    card.photos.map(async (src) => {
+    shotsForVersion(card, n).map(async (src) => {
       try {
         return await fetchPinPhoto(fullSizeImageUrl(src));
       } catch (error) {

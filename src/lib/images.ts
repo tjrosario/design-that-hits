@@ -55,3 +55,14 @@ export const SITE_SHARE_IMAGE = {
   width: 1200,
   height: 630,
 } as const;
+
+/**
+ * The photo's own id inside an Etsy image URL, which is the same across all its sizes.
+ *
+ * The one stable name a frame has. Scene signatures are filed under it, and the shot list
+ * de-duplicates on it, because the same photo reaches the catalog at two sizes by two
+ * routes and comparing URLs lets that pair through.
+ */
+export function etsyImageId(url: string): string | null {
+  return /il_[a-z0-9]+x[a-z0-9]+\.(\d+)/i.exec(url)?.[1] ?? null;
+}
