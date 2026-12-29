@@ -51,11 +51,34 @@ export interface StoryOptions {
 /**
  * How much of a story's height the phone's own UI covers.
  *
- * TikTok stacks a caption and a column of buttons over the lower fifth, and every app
- * puts something in the top eighth. Text inside those bands is text nobody reads.
+ * Every app puts something in the top eighth and a caption over the foot, and text inside
+ * those bands is text nobody reads. The foot is set by the deepest of them, which measuring
+ * a real Short made YouTube: on a 1170x2532 phone it draws the channel row and its own copy
+ * of the title from about four fifths of the way down. A fifth was enough for TikTok and
+ * left the wordmark under YouTube's avatar, so the reserve is a quarter.
  */
 const STORY_TOP_SAFE = 0.1;
-export const STORY_BOTTOM_SAFE = 0.2;
+export const STORY_BOTTOM_SAFE = 0.25;
+
+/**
+ * How much of a story's width the platform's own column of buttons covers, on the right.
+ *
+ * Like, comment, share and remix stack about a sixth of the way in from the right edge and
+ * run from a third of the way down to the foot, which is exactly the band a full-bleed
+ * layout sets its longest lines across. Instagram and TikTok put the same column in the
+ * same place, so the measure is pulled in for all three rather than for YouTube alone.
+ */
+const STORY_RAIL_SAFE = 0.17;
+
+/**
+ * The side margin a full-bleed story is set to, before the rail.
+ *
+ * Wider than a square's, because a phone taller than 16:9 crops a 9:16 video rather than
+ * boxing it: the 19.5:9 screen measured here loses about 38px a side and a 21:9 one loses
+ * about 75px. At the square's margin the pill and the first letter of every line sat
+ * inside that, so on the tallest phones they were being shaved off.
+ */
+const STORY_SIDE_SAFE = 88;
 
 /**
  * The most of the frame the photo takes in the two stacked layouts.
@@ -206,9 +229,20 @@ export async function storyImage(
   const tn = (n: number) => Math.round(n * k * (stacked ? 1 : BAND_TYPE.name));
 
   const side = px(76);
-  /* The full-bleed side margin, narrower than a stacked column's. A wider measure wraps
-     the name in fewer lines, and on a full-bleed layout every wrapped line is over photo. */
-  const bandSide = stacked ? side : px(56);
+  /* The full-bleed side margins, which a story and a square set differently. A square is
+     read in a feed with nothing drawn over it, so it keeps the narrow margin a full-bleed
+     layout wants: a wider measure wraps the name in fewer lines, and every wrapped line
+     there is one more line over the photo. A story is read under the phone's own UI, so
+     it gives up the right sixth to the column of buttons and holds the left clear of the
+     crop. That costs it lines, which is why the foot below is the only thing that moves. */
+  const bandLeft = stacked ? side : story ? px(STORY_SIDE_SAFE) : px(56);
+  const bandRight = stacked
+    ? side
+    : story
+      ? Math.round(width * STORY_RAIL_SAFE)
+      : px(56);
+  /** What the words are set across, once both margins are taken off. */
+  const measure = width - bandLeft - bandRight;
   /* The strip at the foot of a story that the phone's own UI covers. `foot` holds it open. */
   const reserve = story ? Math.round(height * STORY_BOTTOM_SAFE) : px(64);
   const top = story ? Math.round(height * STORY_TOP_SAFE) : px(56);
@@ -289,7 +323,7 @@ export async function storyImage(
         letterSpacing: "-0.015em",
         textAlign,
         color: STORY_TEXT,
-        maxWidth: width - bandSide * 2,
+        maxWidth: measure,
         opacity: shown("title"),
         ...pop,
       }}
@@ -323,7 +357,7 @@ export async function storyImage(
             // Held back from the name on a canvas of its own; over a photo it needs all
             // the weight it has, and the shadow does the separating instead.
             opacity: stacked ? 0.88 : 1,
-            maxWidth: width - bandSide * 2,
+            maxWidth: measure,
             ...pop,
           }}
         >
@@ -459,7 +493,7 @@ export async function storyImage(
           justifyContent: "flex-end",
           flexGrow: 1,
           // Full-bleed: just the gap to the ribbon under it, since `foot` holds the reserve.
-          padding: `${padTop}px ${bandSide}px ${stacked ? bottom : px(20)}px`,
+          padding: `${padTop}px ${bandRight}px ${stacked ? bottom : px(20)}px ${bandLeft}px`,
         }}
       >
         {text}

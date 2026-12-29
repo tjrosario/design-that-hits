@@ -266,6 +266,35 @@ describe("the band, as drawn", () => {
       }
       return -1;
     };
+    /**
+     * How far the words reach on each side, with the ribbon left out.
+     *
+     * The ribbon is drawn to bleed off both edges, so a layer carrying it has ink in the
+     * first and last column whatever the words do. It is the one thing on a layer that
+     * runs the whole frame, which is how the rows it owns are dropped here.
+     */
+    const wordEdges = () => {
+      let lo = info.width;
+      let hi = -1;
+      let foot = -1;
+      for (let y = 0; y < info.height; y++) {
+        if (coverAt(y) > 0.9) continue;
+        for (let x = 0; x < info.width; x++) {
+          if (data[(y * info.width + x) * 4 + 3] > 200) {
+            if (x < lo) lo = x;
+            foot = y;
+            break;
+          }
+        }
+        for (let x = info.width - 1; x >= 0; x--) {
+          if (data[(y * info.width + x) * 4 + 3] > 200) {
+            if (x > hi) hi = x;
+            break;
+          }
+        }
+      }
+      return { lo: lo === info.width ? -1 : lo, hi, foot };
+    };
     /** The darkest pixel anywhere on a row, which on a white photo is the shadow or nothing. */
     const darkAt = (y: number) => {
       let min = 255;
@@ -292,7 +321,7 @@ describe("the band, as drawn", () => {
         solidBot = y;
       }
     }
-    return { top, bot, solidTop, solidBot, alphaAt, lightAt, darkAt, coverAt, inkLeft };
+    return { top, bot, solidTop, solidBot, alphaAt, lightAt, darkAt, coverAt, inkLeft, wordEdges };
   }
 
   /** A stand-in in one flat color, for reading what the card draws onto the photo. */
@@ -396,10 +425,15 @@ describe("the band, as drawn", () => {
     name in fewer lines, and the copy above wraps the same at either width.
 
     A ceiling each, because `banner` carries the ribbon and `edge` does not. One figure for
-    both would have to clear `banner` at 15.0%, which leaves `edge` at 12.6% so much room
-    that widening the margin back to a stacked column's would slip under it unnoticed.
+    both would have to clear `banner`, which leaves `edge` so much room that widening the
+    margin back to a stacked column's would slip under it unnoticed.
+
+    Both rose when the story format gave its right sixth to the phone's button rail: the
+    same copy wraps across a narrower measure, and `banner` went 15.0% -> 18.4% and `edge`
+    12.6% -> 16.1%. That is the price of the words clearing the UI, and these hold it to
+    what the narrower measure costs rather than letting it drift further.
   */
-  const EVERYDAY_SHARE = { banner: 0.17, edge: 0.14 };
+  const EVERYDAY_SHARE = { banner: 0.2, edge: 0.18 };
 
   for (const layout of ["banner", "edge"] as const) {
     it(`holds a story ${layout} card's words inside their share on everyday copy`, async () => {
@@ -415,17 +449,53 @@ describe("the band, as drawn", () => {
     The two full-bleed layouts paint nothing, so alignment is the whole of what tells them
     apart: `edge` sets its words against the left margin, `banner` centers them. Measured
     on the eyebrow pill, which is one short opaque block and the only line whose left edge
-    cannot be moved by how the name happens to wrap. It draws at 58px flush and 378px
+    cannot be moved by how the name happens to wrap. It draws at 95px flush and 342px
     centered, so the two bounds are nowhere near each other and neither is a mirror of the
-    margin: 58 is under `bandSide` because the pill is tilted and its corner leads.
+    margin: 95 is under `bandLeft` because the pill is tilted and its corner leads.
   */
   it("sets an edge card's words flush left and a banner card's centered", async () => {
     const left = (await drawn("edge", "eyebrow")).inkLeft();
     const middle = (await drawn("banner", "eyebrow")).inkLeft();
 
-    expect(left, `edge's pill starts at ${left}px`).toBeLessThanOrEqual(80);
+    expect(left, `edge's pill starts at ${left}px`).toBeLessThanOrEqual(120);
     expect(middle, `banner's pill starts at ${middle}px`).toBeGreaterThanOrEqual(300);
   }, 60000);
+
+  /*
+    What a phone leaves a story, measured off a real Short on a 1170x2532 screen.
+
+    The player fills the screen's width, and a screen taller than 16:9 gets that by cropping
+    the sides of a 9:16 video rather than boxing it: this one lost about 38px a side, and a
+    21:9 phone loses about 75. Then the column of like, comment and share buttons covers the
+    right sixth from a third of the way down to the foot, which is the band a full-bleed
+    layout runs its longest lines straight across.
+
+    Below the rail, YouTube draws the channel row and its own copy of the title from about
+    1540 down, which is where the wordmark used to print under the channel avatar.
+
+    All three are written here as the platform's own numbers rather than read from the
+    module, which is the point of them. A guard that derived the foot from
+    `STORY_BOTTOM_SAFE` would follow that constant wherever it went and hold nothing: this
+    one fails if the reserve is ever cut back, because 1460 is a fact about a phone and not
+    about this module.
+  */
+  const CROP = 75;
+  const RAIL = 896;
+  const FOOT = 1460;
+
+  for (const layout of ["banner", "edge"] as const) {
+    it(`keeps a story ${layout} card's words clear of the phone's own UI`, async () => {
+      for (const part of TEXT_PARTS) {
+        const { lo, hi, foot } = (await drawn(layout, part)).wordEdges();
+        expect(lo, `${part} starts at ${lo}px, inside the crop a tall phone takes`)
+          .toBeGreaterThanOrEqual(CROP);
+        expect(hi, `${part} reaches ${hi}px, under the column of buttons`)
+          .toBeLessThanOrEqual(RAIL);
+        expect(foot, `${part} ends at ${foot}px, under the channel row`)
+          .toBeLessThanOrEqual(FOOT);
+      }
+    }, 90000);
+  }
 
   /*
     What replaced the scrim. White type on a white product is the case a fill used to cover
