@@ -67,6 +67,77 @@ describe("rotation", () => {
     expect(rotate(["only"], 3, keys)).toEqual(["only", "only", "only"]);
   });
 
+  /*
+    The guarantees, checked on skewed pools rather than one even one.
+
+    An even pool agrees with every ordering, so a test on one cannot tell whether a rule
+    holds or whether the pool was simply too kind. These are the shapes that break things:
+    nine items of one group and one of another, where spending groups evenly would use the
+    lone item five times and leave four of the nine untouched.
+  */
+  const skewed = (groups: number[], seed: number) =>
+    groups.flatMap((count, g) =>
+      Array.from({ length: count }, (_, i) => ({ id: `g${g}-i${i}-${seed}`, group: `g${g}` })),
+    );
+  const SHAPES = [[9, 1], [1, 9], [5, 1, 1], [1, 1, 1, 1], [12, 2, 1], [2, 2, 2], [20, 1]];
+  const itemKeys = { groupOf: (x: { group: string }) => x.group, keyOf: (x: { id: string }) => x.id };
+
+  it("spends every item before repeating any, on skewed pools", () => {
+    for (const [s, shape] of SHAPES.entries()) {
+      const pool = skewed(shape, s);
+      const run = rotate(pool, pool.length, itemKeys);
+      expect(new Set(run.map((x) => x.id)).size, `shape ${shape.join("/")} lost an item`).toBe(
+        pool.length,
+      );
+    }
+  });
+
+  it("spends every group before repeating any, when asked to cycle groups", () => {
+    for (const [s, shape] of SHAPES.entries()) {
+      const pool = skewed(shape, s);
+      const run = rotate(pool, shape.length, { ...itemKeys, cycleGroups: true });
+      expect(new Set(run.map((x) => x.group)).size, `shape ${shape.join("/")} repeated a group`).toBe(
+        shape.length,
+      );
+    }
+  });
+
+  it("never puts two of a group back to back while the pool is balanced", () => {
+    for (const [s, shape] of [[3, 3, 3], [4, 4], [2, 2, 2, 2]].entries()) {
+      const pool = skewed(shape, s);
+      const run = rotate(pool, pool.length, itemKeys);
+      for (let i = 1; i < run.length; i++) {
+        expect(run[i].group, `shape ${shape.join("/")} repeated at ${i}`).not.toBe(run[i - 1].group);
+      }
+    }
+  });
+
+  /*
+    On a skewed pool some repeats are forced, and the honest claim is that there are no
+    more than forced. Spreading m copies of the commonest group through n places leaves at
+    least `2m - n - 1` of them touching, so that is the floor the rule is held to: nine
+    frames of one look and one of another cannot do better than seven.
+
+    Allowed one above the floor, because the rotation chooses greedily and never looks
+    ahead. Where the scarce group sits first in the pool it is spent on the opening pick
+    rather than saved to break the long run behind it, which costs exactly one. Buying that
+    back needs lookahead, and nothing here runs at a length where it shows: a design plans
+    three posts from ten frames and the calendar takes one a day from hundreds.
+  */
+  it("adds no adjacent repeat beyond what a skewed pool forces", () => {
+    for (const [s, shape] of SHAPES.entries()) {
+      const pool = skewed(shape, s);
+      const run = rotate(pool, pool.length, itemKeys);
+      let touching = 0;
+      for (let i = 1; i < run.length; i++) if (run[i].group === run[i - 1].group) touching++;
+      const forced = Math.max(0, 2 * Math.max(...shape) - pool.length - 1);
+      expect(
+        touching,
+        `shape ${shape.join("/")} has ${touching} touching, floor ${forced}`,
+      ).toBeLessThanOrEqual(forced + 1);
+    }
+  });
+
   it("returns nothing for an empty pool", () => {
     expect(rotate([], 5, keys)).toEqual([]);
     expect(nextInRotation([], 0, startRotation(), keys)).toBeNull();

@@ -105,11 +105,8 @@ export function nextInRotation<T>(
   const start = ((round % pool.length) + pool.length) % pool.length;
   const order = Array.from({ length: pool.length }, (_, k) => pool[(start + k) % pool.length]);
 
-  /* Never the same group twice running, while the pool offers anything else. A pool with
-     one group left has to repeat, and repeating beats returning nothing. */
   const previousGroup = previous === null ? null : groupOf(previous);
-  const fresh = order.filter((item) => groupOf(item) !== previousGroup);
-  const open = fresh.length > 0 ? fresh : order;
+  const open = order;
 
   /*
     Given out longest ago, counting never-used as older than any used: everything once
@@ -134,13 +131,21 @@ export function nextInRotation<T>(
   );
   const level = ready.filter((item) => (state.lastUsed.get(keyOf(item)) ?? -1) === due);
 
+  /* Never the same group twice running, among those equally due. Applied here rather than
+     before the recency rules, because filtering first made adjacency outrank completeness:
+     a pool of nine frames in one band and one in another alternated, spending the lone
+     frame five times and leaving four of the nine unused. A run that has only one group
+     still due has to repeat it, and repeating a group beats skipping a frame. */
+  const fresh = level.filter((item) => groupOf(item) !== previousGroup);
+  const choices = fresh.length > 0 ? fresh : level;
+
   /* Among those equally due, the caller's preference if it has one, else the first in
      scan order, which is what the position tie-break settles. */
   const prefer = keys.prefer;
   const pick =
     prefer && state.recent.length > 0
-      ? level.reduce((a, b) => (prefer(b, state.recent) > prefer(a, state.recent) ? b : a))
-      : level[0];
+      ? choices.reduce((a, b) => (prefer(b, state.recent) > prefer(a, state.recent) ? b : a))
+      : choices[0];
 
   state.lastUsed.set(keyOf(pick), round);
   state.groupUsed.set(groupOf(pick), round);
