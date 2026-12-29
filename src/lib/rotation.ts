@@ -1,0 +1,132 @@
+/**
+ * lib/rotation.ts
+ *
+ * Choosing the next thing from a pool so neighbors differ and nothing comes round early.
+ *
+ * Two rules, and they are not the same rule. Neighbors differ is about the seam between
+ * one pick and the next: whatever a reader sees back to back should not read as a repeat.
+ * Nothing comes round early is about the whole run: everything gets a turn before anything
+ * gets a second one. A pool can satisfy either alone and still look repetitive, so both
+ * are applied here, in that order.
+ *
+ * The posting calendar had this rule written into its day loop, for designs. Scenes need
+ * the same rule over a different field, so it lives here and both call it rather than the
+ * second one being a copy that drifts.
+ */
+
+/** What a pick is compared on, and what it is remembered as. */
+export interface RotationKeys<T> {
+  /**
+   * What a pick must not share with the one before it.
+   *
+   * Coarser than `keyOf` on purpose. A design said two ways is one design to a reader, so
+   * the calendar groups on the card while remembering the card and version separately.
+   */
+  groupOf: (item: T) => string;
+  /** What is remembered as given out. Defaults to `groupOf`, which suits a flat pool. */
+  keyOf?: (item: T) => string;
+  /**
+   * Which of two equally-due candidates to prefer, higher winning. Optional.
+   *
+   * Only ever breaks a tie, so it cannot starve an item: the least-recently-used rule is
+   * settled first and this chooses among whatever is left level with it. That matters most
+   * on the first pass through a pool, where nothing has been used and every item ties, so
+   * the whole first cycle is ordered by this instead of by position.
+   *
+   * Scenes use distance from the previous frame, which is what turns "a different group"
+   * into "visibly different". Two groups can sit either side of a band edge and still look
+   * alike, so the group rule alone left the tightest seam exactly where it was.
+   */
+  prefer?: (item: T, previous: T) => number;
+}
+
+export interface RotationState<T> {
+  /** The round each key was last given out on, which starts empty and is written through. */
+  lastUsed: Map<string, number>;
+  /** The previous pick, or null at the start of a run. */
+  previous: T | null;
+}
+
+/**
+ * A fresh state for a run, or one carrying a pick the caller has already made.
+ *
+ * `from` matters where a run is opened by something the rotation did not choose, such as a
+ * design's hero shot: without it the first rotated pick is unconstrained and can land in
+ * the same group as the thing it follows.
+ */
+export function startRotation<T>(from: T | null = null): RotationState<T> {
+  return { lastUsed: new Map(), previous: from };
+}
+
+/**
+ * The next pick from `pool`, given what the run has already handed out.
+ *
+ * `round` is the pick's place in the sequence. It seeds where the scan starts, so two runs
+ * at different places in the rotation break ties differently and do not open on the same
+ * item. Mutates `state`, because a run is a sequence and each pick depends on the last.
+ *
+ * Returns null only for an empty pool.
+ */
+export function nextInRotation<T>(
+  pool: readonly T[],
+  round: number,
+  state: RotationState<T>,
+  keys: RotationKeys<T>,
+): T | null {
+  if (pool.length === 0) return null;
+  const groupOf = keys.groupOf;
+  const keyOf = keys.keyOf ?? keys.groupOf;
+  const previous = state.previous;
+
+  /* From this round's own place in the pool, so consecutive rounds start their scan on
+     different items and the tie among never-used items breaks differently each time. */
+  const start = ((round % pool.length) + pool.length) % pool.length;
+  const order = Array.from({ length: pool.length }, (_, k) => pool[(start + k) % pool.length]);
+
+  /* Never the same group twice running, while the pool offers anything else. A pool with
+     one group left has to repeat, and repeating beats returning nothing. */
+  const previousGroup = previous === null ? null : groupOf(previous);
+  const fresh = order.filter((item) => groupOf(item) !== previousGroup);
+  const open = fresh.length > 0 ? fresh : order;
+
+  /* Given out longest ago, counting never-used as older than any used: everything once
+     before anything twice, then the oldest of those. */
+  const due = open.reduce(
+    (oldest, item) => Math.min(oldest, state.lastUsed.get(keyOf(item)) ?? -1),
+    Infinity,
+  );
+  const level = open.filter((item) => (state.lastUsed.get(keyOf(item)) ?? -1) === due);
+
+  /* Among those equally due, the caller's preference if it has one, else the first in
+     scan order, which is what the position tie-break settles. */
+  const pick =
+    keys.prefer && previous !== null
+      ? level.reduce((a, b) => (keys.prefer!(b, previous) > keys.prefer!(a, previous) ? b : a))
+      : level[0];
+
+  state.lastUsed.set(keyOf(pick), round);
+  state.previous = pick;
+  return pick;
+}
+
+/**
+ * A whole run of `count` picks, for callers that want the sequence rather than one step.
+ *
+ * Picks repeat once the pool is exhausted, which is the point: a run longer than the pool
+ * cycles it rather than running out.
+ */
+export function rotate<T>(
+  pool: readonly T[],
+  count: number,
+  keys: RotationKeys<T>,
+  from: T | null = null,
+): T[] {
+  const state = startRotation(from);
+  const out: T[] = [];
+  for (let round = 0; round < count; round++) {
+    const pick = nextInRotation(pool, round, state, keys);
+    if (!pick) break;
+    out.push(pick);
+  }
+  return out;
+}

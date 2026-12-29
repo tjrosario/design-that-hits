@@ -165,6 +165,8 @@ describe("postingCalendar, on a pool of a known size", () => {
       layout: "banner" as const,
       palette: "christmas" as const,
       captions: {} as StoryCard["versions"][number]["captions"],
+      photo: `${id}.jpg`,
+      scene: "mid-even",
     })),
   });
 

@@ -11,6 +11,8 @@
  * what is in season.
  */
 
+import { scenePlan } from "@/lib/scene";
+import { signatureOf } from "@/lib/scene-data";
 import { newArrivals } from "@/lib/arrivals";
 import { captionLines, type Angle } from "@/lib/caption";
 import { ctaFor } from "@/lib/cta";
@@ -62,7 +64,7 @@ const STACKED_LAYOUTS = ["panel", "frame"] as const;
 export type Part = "wash" | "eyebrow" | "title" | "details";
 
 /** Part of every image's version hash. Bump it whenever the drawing changes, so caches refresh. */
-export const STORY_DESIGN = "s12";
+export const STORY_DESIGN = "s13";
 
 export const platforms = ["tiktok", "instagram"] as const;
 export type Platform = (typeof platforms)[number];
@@ -87,6 +89,16 @@ export interface StoryVersion {
   layout: Layout;
   palette: KitId;
   captions: Record<Platform, Caption>;
+  /**
+   * The photograph this version posts.
+   *
+   * Per version rather than per card, which is the whole point. Every version used to
+   * render `card.photo`, so a design posted three ways was the same photograph three
+   * times and the feed read as one template repeated.
+   */
+  photo: string;
+  /** The scene group this version was logged under, so a run can be checked by eye. */
+  scene: string;
 }
 
 export interface StoryCard {
@@ -318,7 +330,8 @@ function versionsFor(
   listing: Listing,
   fresh: boolean,
   today: PaletteId,
-  occasion: string | null
+  occasion: string | null,
+  photos: string[]
 ): StoryVersion[] {
   const start = seed(listingSlug(listing));
   // A design for a holiday the kits know is drawn in that holiday's colours whatever the
@@ -335,6 +348,10 @@ function versionsFor(
   );
 
   const rotation = rotationFor(listing, start);
+  /* One photograph per version, ordered so neighboring posts of the same design do not
+     look alike. The hero keeps version 0, because that is the frame most likely to read
+     as the product inside the first second. */
+  const scenes = scenePlan(photos, angles.length, signatureOf);
 
   return angles.map((angle, i) => ({
     eyebrow: eyebrowFor(listing, angle, occasion),
@@ -343,6 +360,8 @@ function versionsFor(
     layout: rotation[i % rotation.length],
     palette,
     captions: captionsFor(listing, angle, occasion),
+    photo: scenes[i]?.photo ?? photos[0],
+    scene: scenes[i]?.scene ?? "unmeasured",
   }));
 }
 
@@ -455,7 +474,7 @@ async function buildStoryCards(now: Date): Promise<StoryCard[]> {
       photo: photos[0],
       photos,
       music: musicFor(listing, occasion),
-      versions: versionsFor(listing, fresh.has(listing.id), today, occasion),
+      versions: versionsFor(listing, fresh.has(listing.id), today, occasion, photos),
     };
   });
 }
@@ -490,6 +509,21 @@ function isThumbnail(url: string): boolean {
 }
 
 /**
+ * A version's shots, led by the photograph that version posts.
+ *
+ * The clip cuts between all of a design's mockups whichever version it is, so without
+ * this every version opened on the same hero frame and three posts of one design shared
+ * an opening second. Rotated rather than filtered, so the clip keeps its full shot count
+ * and only the order moves.
+ */
+export function shotsForVersion(card: StoryCard, version: number): string[] {
+  const lead = card.versions[version]?.photo;
+  const at = lead ? card.photos.indexOf(lead) : -1;
+  if (at <= 0) return card.photos;
+  return [...card.photos.slice(at), ...card.photos.slice(0, at)];
+}
+
+/**
  * Short content hash for one version's image URL.
  *
  * The route renders only the hash the page generated, so a stale tab cannot force a
@@ -503,7 +537,10 @@ export function storyVersion(card: StoryCard, version: number, format: StoryForm
     v.eyebrow,
     v.title,
     ...v.lines,
-    card.photo,
+    /* The version's own photograph, not the card's. Each version now posts a different
+       frame, so hashing the card's would give two versions one URL and serve whichever
+       rendered first from a year-long immutable cache. */
+    v.photo,
     v.palette,
     /* Both, not just the accent: the canvas is most of the card's pixels now, and a
        canvas-only edit would otherwise serve from a year-long immutable cache. */
@@ -541,6 +578,7 @@ export const ANIMATION = "a4";
  * `storyVersion`, which would churn every cached PNG for a change they cannot show.
  */
 export function videoVersion(card: StoryCard, version: number): string {
-  const shots = seed(card.photos.join("|")).toString(36);
+  // The version's own order, since the clip now opens on the frame that version posts.
+  const shots = seed(shotsForVersion(card, version).join("|")).toString(36);
   return `${storyVersion(card, version, "story")}${ANIMATION}${shots}`;
 }

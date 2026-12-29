@@ -15,6 +15,7 @@
  */
 
 import { holidaysFor, type HolidayId } from "@/lib/season";
+import { nextInRotation, startRotation, type RotationKeys } from "@/lib/rotation";
 import { formatCalendarDate, shopToday, toISODate, weekdayOf, type CalendarDate } from "@/lib/shop-time";
 import type { StoryCard } from "@/lib/story";
 
@@ -100,6 +101,11 @@ function daysInMonth(year: number, month: number): number {
 
 const keyOf = (pick: CalendarPick) => `${pick.card.id}#${pick.version}`;
 
+/* Grouped on the design and remembered per version: two versions of one design are two
+   ways of saying it, so they must not land on neighboring days, but each still earns a
+   turn of its own before either comes round again. */
+const CALENDAR_KEYS: RotationKeys<CalendarPick> = { groupOf: (pick) => pick.card.id, keyOf };
+
 export function postingCalendar(cards: StoryCard[], now: Date): CalendarPost[] {
   const today = shopToday(now);
   if (cards.length === 0) return [];
@@ -124,9 +130,9 @@ export function postingCalendar(cards: StoryCard[], now: Date): CalendarPost[] {
     day: i + 1,
   }));
 
-  /** The day a version was last given out, so a month longer than the pool repeats the oldest. */
-  const lastUsed = new Map<string, number>();
-  let previous: CalendarPick | null = null;
+  /* Carried across days, so a month longer than the pool repeats the oldest design rather
+     than restarting, and the hold a holiday puts on a day cannot reset the rotation. */
+  const rotation = startRotation<CalendarPick>();
 
   const chosen = dates.map((date, i) => {
     /*
@@ -147,25 +153,12 @@ export function postingCalendar(cards: StoryCard[], now: Date): CalendarPost[] {
     }
     const open = held.length > 0 ? held : slots;
 
-    // From this day's own place in the rotation, so consecutive days start on different designs.
-    const start = i % open.length;
-    const order = Array.from({ length: open.length }, (_, k) => open[(start + k) % open.length]);
-
     /*
-      The slot used longest ago, counting one never used as older than any that has been:
-      everything once before anything twice, then the oldest. Ties are every slot still
-      unused, and `order` breaks them by this day's own place in the rotation, which is
-      what sets neighbouring days on different designs.
+      Never the same design two days running, and everything once before anything twice.
+      Both rules live in `rotation.ts`, which scenes use over the same shape, so the day
+      loop names what a day may post and the rotation settles which of them it does.
     */
-    /* Never the same design two days running, while the day has anything else open. Two
-       versions of one design are two ways of saying it, not two posts. */
-    const fresh = order.filter((s) => s.card.id !== previous?.card.id);
-    const pick = (fresh.length > 0 ? fresh : order).reduce((a, b) =>
-      (lastUsed.get(keyOf(b)) ?? -1) < (lastUsed.get(keyOf(a)) ?? -1) ? b : a
-    );
-
-    lastUsed.set(keyOf(pick), i);
-    previous = pick;
+    const pick = nextInRotation(open, i, rotation, CALENDAR_KEYS) as CalendarPick;
     return { date, holiday, open, pick };
   });
 

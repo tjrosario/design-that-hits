@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 
   let photo;
   try {
-    photo = await fetchPinPhoto(fullSizeImageUrl(card.photo));
+    photo = await fetchPinPhoto(fullSizeImageUrl(card.versions[n].photo));
   } catch (error) {
     if (!(error instanceof PinPhotoError)) throw error;
     /*
