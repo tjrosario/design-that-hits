@@ -103,8 +103,19 @@ function daysInMonth(year: number, month: number): number {
 
 const keyOf = (pick: CalendarPick) => `${pick.card.id}#${pick.version}`;
 
-/** The frame a slot would post, measured, or null where it has not been. */
-const lookOf = (pick: CalendarPick) => signatureOf(pick.card.versions[pick.version]?.photo ?? "");
+/**
+ * The frame a slot would post, measured, or null where it has not been.
+ *
+ * A plated version posts a composite of a scene plate, not its `photo`, and that
+ * photograph is never drawn. Measuring it anyway would space the month on an image nobody
+ * sees. Null instead, which scores the slot neutrally and leaves the ordering to the
+ * design rotation, where a plated version's scene type already cannot repeat.
+ */
+const lookOf = (pick: CalendarPick) => {
+  const version = pick.card.versions[pick.version];
+  if (!version || version.plate) return null;
+  return signatureOf(version.photo);
+};
 
 /*
   Grouped on the design and remembered per version: two versions of one design are two

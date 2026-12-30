@@ -67,7 +67,7 @@ const STACKED_LAYOUTS = ["panel", "frame"] as const;
 export type Part = "wash" | "eyebrow" | "title" | "details";
 
 /** Part of every image's version hash. Bump it whenever the drawing changes, so caches refresh. */
-export const STORY_DESIGN = "s13";
+export const STORY_DESIGN = "s14";
 
 export const platforms = ["tiktok", "instagram"] as const;
 export type Platform = (typeof platforms)[number];
@@ -100,7 +100,12 @@ export interface StoryVersion {
    * times and the feed read as one template repeated.
    */
   photo: string;
-  /** The scene group this version was logged under, so a run can be checked by eye. */
+  /**
+   * What this version was logged under, so a run can be checked by eye.
+   *
+   * A measured tonal band like `mid-even` for a photograph, or the scene type like
+   * `roll-lineup` when the version is plated, where the type is known by construction.
+   */
   scene: string;
   /**
    * The scene plate this version is composited onto, or null to post `photo` as shot.
@@ -601,8 +606,12 @@ export function storyVersion(card: StoryCard, version: number, format: StoryForm
  * the page's own bundle.
  */
 export function animatable(card: StoryCard, version: number): boolean {
-  const layout = card.versions[version]?.layout;
-  return layout === "banner" || layout === "edge";
+  const v = card.versions[version];
+  /* A plated version is a still only. The video route animates `shotsForVersion`, which
+     is the design's Etsy photographs, so offering both would post the composited scene as
+     the PNG and the original mockups as the MP4 for one and the same version. */
+  if (!v || v.plate) return false;
+  return v.layout === "banner" || v.layout === "edge";
 }
 
 /** Bumped whenever the motion changes, so a cached video re-renders. */

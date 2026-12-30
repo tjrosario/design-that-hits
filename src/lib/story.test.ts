@@ -742,3 +742,23 @@ describe("scene plates on story cards", () => {
     }
   });
 });
+
+/*
+  A plated version is a still only. The video route animates `shotsForVersion`, which is
+  the design's Etsy photographs, so a plated version offering both would post the
+  composited scene as its PNG and the original mockups as its MP4.
+*/
+describe("animatable, on a plated version", () => {
+  it("offers no video for a version set on a plate", async () => {
+    const [card] = await storyCards(DECEMBER);
+    const n = card.versions.findIndex((v) => v.layout === "banner" || v.layout === "edge");
+    expect(n).toBeGreaterThanOrEqual(0);
+    expect(animatable(card, n)).toBe(true);
+
+    const plated = {
+      ...card,
+      versions: card.versions.map((v, i) => (i === n ? { ...v, plate: "shelfie-1" } : v)),
+    };
+    expect(animatable(plated, n)).toBe(false);
+  });
+});

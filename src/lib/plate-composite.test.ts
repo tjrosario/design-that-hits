@@ -99,6 +99,77 @@ describe("compositing art onto a plate", () => {
     expect(out.surfaces).toBe(2);
   });
 
+  it("paints the antialiased rim, which clears no key test on its own", async () => {
+    /*
+      A real plate's box edge ramps from cyan to wood over a pixel or two, and those blend
+      pixels pass `tinted` without passing `keyed`. Left alone they stay as a blue rim
+      around every surface in the frame.
+    */
+    const W = 200;
+    const H = 200;
+    const raw = Buffer.alloc(W * H * 3);
+    const WOOD: [number, number, number] = [150, 110, 70];
+    const CYAN: [number, number, number] = [20, 180, 205];
+    // 40% of the way to cyan: tinted, but short of the key on both of its arms.
+    const RAMP: [number, number, number] = [98, 138, 124];
+    expect(keyed(...RAMP)).toBe(false);
+    expect(tinted(...RAMP)).toBe(true);
+
+    const ramped: number[] = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 3;
+        const inBox = x >= 60 && x < 140 && y >= 60 && y < 140;
+        // One pixel, which is about what a rendered or JPEG-encoded edge actually carries.
+        const inRim = !inBox && x >= 59 && x < 141 && y >= 59 && y < 141;
+        const c = inBox ? CYAN : inRim ? RAMP : WOOD;
+        [raw[i], raw[i + 1], raw[i + 2]] = c;
+        if (inRim) ramped.push(i);
+      }
+    }
+    const plate = await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer();
+    const out = await compositePlate(plate, await fakeArt(64));
+
+    const unpainted = ramped.filter(
+      (i) => out.data[i] === RAMP[0] && out.data[i + 1] === RAMP[1] && out.data[i + 2] === RAMP[2]
+    );
+    expect(unpainted).toEqual([]);
+
+    // The growth reaches the rim and stops: wood beyond it is untouched.
+    const far = (0 * W + 0) * 3;
+    expect([out.data[far], out.data[far + 1], out.data[far + 2]]).toEqual(WOOD);
+  });
+
+  it("paints a speck of key too small to carry a quad", async () => {
+    /*
+      Regions under the fringe share get the art's mean color rather than a homography,
+      because four pixels cannot be fitted a readable quad. Skipping them instead leaves
+      raw key color in the frame, which is how cyan ribbon knots reached the composites.
+    */
+    const W = 200;
+    const H = 300;
+    const raw = Buffer.alloc(W * H * 3);
+    const speck: number[] = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 3;
+        const inBox = x >= 40 && x < 160 && y >= 60 && y < 210;
+        // 16 pixels, well under the 30 that 0.05% of this frame comes to.
+        const inSpeck = x >= 10 && x < 14 && y >= 270 && y < 274;
+        [raw[i], raw[i + 1], raw[i + 2]] = inBox || inSpeck ? [20, 180, 205] : [150, 110, 70];
+        if (inSpeck) speck.push(i);
+      }
+    }
+    const plate = await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer();
+    const out = await compositePlate(plate, await fakeArt(64));
+
+    expect(speck).toHaveLength(16);
+    const leftKeyed = speck.filter((i) => keyed(out.data[i], out.data[i + 1], out.data[i + 2]));
+    expect(leftKeyed).toEqual([]);
+    // The speck is painted but never counted as a surface, so it cannot skew the scene.
+    expect(out.surfaces).toBe(1);
+  });
+
   it("rejects a plate with no keyed surface rather than returning it unchanged", async () => {
     const blank = await sharp({
       create: { width: 50, height: 50, channels: 3, background: { r: 150, g: 110, b: 70 } },
@@ -236,7 +307,7 @@ describe("a composite as a story photo", () => {
           height: composite.height,
         },
       },
-      { width: 1080, height: 1920, palette: "christmas", layout: "banner" }
+      { width: 1080, height: 1920, palette: "christmas", layout: "banner", headers: {} }
     );
 
     const png = Buffer.from(await response.arrayBuffer());

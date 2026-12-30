@@ -35,11 +35,36 @@ const FRINGE = 0.0005;
 /** A quad covering less than this share of its own area is overshooting a bent surface. */
 const FIT = 0.62;
 
+/**
+ * The most pixels a quad may hold per unit of its own area before it is not believed.
+ *
+ * A quad cannot contain more pixels than it has area, so a ratio above one means the
+ * corners have collapsed onto each other. Testing only the low side was the bug: the
+ * flatter a quad got, the smaller its area, and so the more confident this looked. On
+ * `shelfie-3` that accepted a quad with two coincident corners, whose homography came back
+ * NaN and painted six thousand pixels solid black behind a year-long immutable cache.
+ */
+const CRAMMED = 1.25;
+
 /** Shading is clamped here so a blown highlight on the plate cannot wash the art out. */
 const MAX_SHADE = 1.35;
 
 type Point = [number, number];
 type Quad = [Point, Point, Point, Point];
+
+/** What a region accumulates during its fill, in place of a list of its pixels. */
+interface Moments {
+  count: number;
+  sx: number;
+  sy: number;
+  sxx: number;
+  sxy: number;
+  syy: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
 
 const span = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -63,31 +88,18 @@ const area = (q: Quad) =>
  * The fallback for a surface the diagonal corners fit badly: an L-shaped or many-sided
  * one, or an elongated runner or roll, which the diagonals turn into a diamond lying
  * across the length instead of a box along it.
+ *
+ * Takes the moments gathered during the fill and re-reads only the region's bounding box,
+ * rather than keeping every pixel coordinate. A near-fully-keyed plate has one region of
+ * two million pixels, and holding three JS number arrays that long was most of this
+ * module's cost.
  */
-function orientedBox(xs: number[], ys: number[]): Quad {
-  const n = xs.length;
-  let mx = 0;
-  let my = 0;
-  for (let i = 0; i < n; i++) {
-    mx += xs[i];
-    my += ys[i];
-  }
-  mx /= n;
-  my /= n;
-
-  let sxx = 0;
-  let sxy = 0;
-  let syy = 0;
-  for (let i = 0; i < n; i++) {
-    const dx = xs[i] - mx;
-    const dy = ys[i] - my;
-    sxx += dx * dx;
-    sxy += dx * dy;
-    syy += dy * dy;
-  }
-  sxx /= n;
-  sxy /= n;
-  syy /= n;
+function orientedBox(r: Moments, label: Int32Array, id: number, W: number): Quad {
+  const mx = r.sx / r.count;
+  const my = r.sy / r.count;
+  const sxx = r.sxx / r.count - mx * mx;
+  const sxy = r.sxy / r.count - mx * my;
+  const syy = r.syy / r.count - my * my;
 
   // The principal axis is the eigenvector of the larger eigenvalue of the 2x2 covariance.
   const mid = (sxx + syy) / 2;
@@ -106,16 +118,27 @@ function orientedBox(xs: number[], ys: number[]): Quad {
   let aMax = -Infinity;
   let bMin = Infinity;
   let bMax = -Infinity;
-  for (let i = 0; i < n; i++) {
-    const dx = xs[i] - mx;
-    const dy = ys[i] - my;
-    const a = dx * ex + dy * ey;
-    const b = -dx * ey + dy * ex;
-    if (a < aMin) aMin = a;
-    if (a > aMax) aMax = a;
-    if (b < bMin) bMin = b;
-    if (b > bMax) bMax = b;
+  for (let y = r.minY; y <= r.maxY; y++) {
+    for (let x = r.minX; x <= r.maxX; x++) {
+      if (label[y * W + x] !== id) continue;
+      const dx = x - mx;
+      const dy = y - my;
+      const a = dx * ex + dy * ey;
+      const b = -dx * ey + dy * ex;
+      if (a < aMin) aMin = a;
+      if (a > aMax) aMax = a;
+      if (b < bMin) bMin = b;
+      if (b > bMax) bMax = b;
+    }
   }
+
+  /* A run one pixel wide measures zero across, and a quad with two coincident sides has
+     no inverse. Half a pixel each way is the smallest extent that still maps. */
+  const floor = (lo: number, hi: number): [number, number] =>
+    hi - lo >= 1 ? [lo, hi] : [(lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5];
+  [aMin, aMax] = floor(aMin, aMax);
+  [bMin, bMax] = floor(bMin, bMax);
+
   const at = (a: number, b: number): Point => [mx + a * ex - b * ey, my + a * ey + b * ex];
   return [at(aMin, bMin), at(aMax, bMin), at(aMax, bMax), at(aMin, bMax)];
 }
@@ -126,7 +149,7 @@ function orientedBox(xs: number[], ys: number[]): Quad {
  * Solved in this direction so the paint loop can walk destination pixels and sample the
  * art, which needs no matrix inverse. Gaussian elimination with partial pivoting.
  */
-function solve(dst: Quad, src: Quad): number[] {
+function solve(dst: Quad, src: Quad): number[] | null {
   const A: number[][] = [];
   const b: number[] = [];
   for (let i = 0; i < 4; i++) {
@@ -140,6 +163,9 @@ function solve(dst: Quad, src: Quad): number[] {
   for (let c = 0; c < 8; c++) {
     let piv = c;
     for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    /* A quad with two corners in the same place has no inverse, and dividing by the zero
+       pivot would carry NaN through every pixel of the surface and write it black. */
+    if (!(Math.abs(A[piv][c]) > 1e-9)) return null;
     [A[c], A[piv]] = [A[piv], A[c]];
     [b[c], b[piv]] = [b[piv], b[c]];
     for (let r = 0; r < 8; r++) {
@@ -149,7 +175,8 @@ function solve(dst: Quad, src: Quad): number[] {
       b[r] -= f * b[c];
     }
   }
-  return b.map((v, i) => v / A[i][i]);
+  const h = b.map((v, i) => v / A[i][i]);
+  return h.every(Number.isFinite) ? h : null;
 }
 
 const UNIT: Quad = [
@@ -240,16 +267,36 @@ export async function compositePlate(
       { score: (x: number, y: number) => -x - y, best: Infinity, at: 0 },
       { score: (x: number, y: number) => x - y, best: Infinity, at: 0 },
     ];
-    const xs: number[] = [];
-    const ys: number[] = [];
-    const lums: number[] = [];
+    /* Luminance in 256 buckets rather than a sorted list. The percentile is all that is
+       wanted from it, and sorting two million entries was the single slowest step here. */
+    const hist = new Int32Array(256);
+    const r: Moments = {
+      count: 0,
+      sx: 0,
+      sy: 0,
+      sxx: 0,
+      sxy: 0,
+      syy: 0,
+      minX: W,
+      maxX: 0,
+      minY: H,
+      maxY: 0,
+    };
     while (top > 0) {
       const p = stack[--top];
       const x = p % W;
       const y = (p / W) | 0;
-      xs.push(x);
-      ys.push(y);
-      lums.push(lum[p]);
+      r.count++;
+      r.sx += x;
+      r.sy += y;
+      r.sxx += x * x;
+      r.sxy += x * y;
+      r.syy += y * y;
+      if (x < r.minX) r.minX = x;
+      if (x > r.maxX) r.maxX = x;
+      if (y < r.minY) r.minY = y;
+      if (y > r.maxY) r.maxY = y;
+      hist[lum[p] < 255 ? lum[p] | 0 : 255]++;
       for (const c of corners) {
         const v = c.score(x, y);
         if (v < c.best) {
@@ -274,20 +321,28 @@ export async function compositePlate(
         stack[top++] = p + W;
       }
     }
-    lums.sort((a, b) => a - b);
     const diag = corners.map((c) => [c.at % W, (c.at / W) | 0] as Point) as Quad;
     const diagArea = area(diag);
-    const quad = diagArea > 0 && xs.length / diagArea >= FIT ? diag : orientedBox(xs, ys);
-    regions.push({
-      count: xs.length,
-      quad,
-      /*
-        The surface's bright end, so lit paper lands near 1 and shadowed paper darkens the
-        art by the ratio the plate's own paper was darkened. Per surface, so a roll in
-        shadow is not flattened by a brighter roll standing beside it.
-      */
-      ref: lums[Math.floor(0.85 * (lums.length - 1))],
-    });
+    const density = diagArea > 0 ? r.count / diagArea : Infinity;
+    const quad =
+      density >= FIT && density <= CRAMMED ? diag : orientedBox(r, label, id, W);
+
+    /*
+      The surface's bright end, so lit paper lands near 1 and shadowed paper darkens the
+      art by the ratio the plate's own paper was darkened. Per surface, so a roll in
+      shadow is not flattened by a brighter roll standing beside it.
+    */
+    let seen = 0;
+    let ref = 0;
+    const target = Math.floor(0.85 * (r.count - 1));
+    for (let v = 0; v < 256; v++) {
+      seen += hist[v];
+      if (seen > target) {
+        ref = v;
+        break;
+      }
+    }
+    regions.push({ count: r.count, quad, ref: Math.max(1, ref) });
   }
   if (regions.length === 0) throw new PlateCompositeError("no keyed surface in this plate");
 
@@ -314,16 +369,20 @@ export async function compositePlate(
   /*
     Every surface is painted, large or small. A region left out shows the raw key color,
     which is how cyan ribbon knots and cyan frame edges reached the first composites.
+
+    What the small ones get is the art's average color, not the pattern: a hundred-pixel
+    speck of glass or highlight cannot carry a readable quad. They read as flat dots, and
+    a plate can hold over a hundred of them.
   */
-  const plan = regions.map((r) =>
-    r.count >= FRINGE * N
-      ? {
-          h: solve(r.quad, UNIT),
-          ref: r.ref,
-          rep: sides(r.quad).map((d) => Math.max(1, d / tile)),
-        }
-      : { h: null, ref: r.ref, rep: [] as number[] }
-  );
+  const plan = regions.map((r) => {
+    const h = r.count >= FRINGE * N ? solve(r.quad, UNIT) : null;
+    /* A surface whose quad will not solve still gets paint, from the same flat fill the
+       fringe uses. It reads as a plain patch of the pattern's average, which is wrong but
+       is a color from the design; leaving it unpainted shows raw key cyan. */
+    return h
+      ? { h, ref: r.ref, rep: sides(r.quad).map((d) => Math.max(1, d / tile)) }
+      : { h: null, ref: r.ref, rep: [] as number[] };
+  });
 
   const out = Buffer.from(px);
   for (let p = 0, i = 0; p < N; p++, i += 3) {

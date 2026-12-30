@@ -39,14 +39,24 @@ function fail(body: string, status: number) {
  * The design's pattern painted onto a scene plate, as bytes satori can draw.
  *
  * Both reads are local, so this costs no network: the plate ships with the build and the
- * swatch is the design's own art file. The composite runs about four seconds at story
+ * swatch is the design's own art file. The composite runs two to three seconds at story
  * size, which the immutable cache above pays for once per card, version and plate.
  */
-async function platedPhoto(plate: ScenePlate, slug: string): Promise<PinPhoto> {
+async function platedPhoto(plate: ScenePlate, slug: string, format: StoryFormat): Promise<PinPhoto> {
   let composite;
   try {
     const [plateBytes, artBytes] = await Promise.all([plateFile(plate), patternArt(slug)]);
-    composite = await compositePlate(plateBytes, artBytes);
+    const { width, height } = STORY_FORMATS[format];
+    /*
+      Cropped to the format before compositing, not after. A plate is 9:16, and satori
+      fits a photo taller than the canvas rather than cropping it, so a square card would
+      otherwise show the scene at 607px wide with 44% of the frame left empty.
+    */
+    const shaped =
+      width === height
+        ? await sharp(plateBytes).resize(width, height, { fit: "cover" }).jpeg().toBuffer()
+        : plateBytes;
+    composite = await compositePlate(shaped, artBytes);
   } catch (cause) {
     // Reported as a photo failure so the route's existing 502 covers it, never a blank.
     throw new PinPhotoError(`compositing ${slug} onto ${plate.id} failed`, { cause });
@@ -84,7 +94,7 @@ export async function GET(request: Request) {
   let photo;
   try {
     photo = plate
-      ? await platedPhoto(plate, card.id)
+      ? await platedPhoto(plate, card.id, format)
       : await fetchPinPhoto(fullSizeImageUrl(card.versions[n].photo));
   } catch (error) {
     if (!(error instanceof PinPhotoError)) throw error;
