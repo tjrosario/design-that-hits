@@ -11,6 +11,7 @@ import {
   MAX_ARRIVALS,
   MAX_SHOTS,
   STORY_FORMATS,
+  fullBleed,
   TIKTOK_TITLE_MAX,
   clampCaption,
   platforms,
@@ -505,6 +506,9 @@ describe("storyCards", () => {
   it("names the design, with no product type doubled into the panel", async () => {
     const listings = await getAllListings();
     const cards = await storyCards(DECEMBER);
+    /* The sentence has to survive somewhere, or dropping it from the band quietly drops
+       it from the whole shop and every assertion below still holds. */
+    let onStacked = 0;
     for (const card of cards) {
       const listing = listings.find((l) => listingName(l) === card.title);
       expect(listing, `no listing behind ${card.id}`).toBeTruthy();
@@ -519,8 +523,19 @@ describe("storyCards", () => {
         if (version.lines[0]) {
           expect(version.lines[0]).not.toMatch(/[$£€]\s?\d|\d+\.\d\d/);
         }
+
+        // A band sets its words on the artwork, so it carries the name and nothing under it.
+        if (fullBleed(version.layout)) {
+          expect(
+            version.lines,
+            `${card.id} sets a sentence on the artwork in a ${version.layout} band`,
+          ).toEqual([]);
+        } else if (version.lines[0]) {
+          onStacked++;
+        }
       }
     }
+    expect(onStacked, "no stacked card anywhere carries a sentence").toBeGreaterThan(0);
   });
 });
 

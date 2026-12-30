@@ -15,6 +15,7 @@ import path from "node:path";
 import { ImageResponse } from "next/og";
 import { kitFor, ribbonFor } from "@/lib/story-kit";
 import { STORY_TEXT } from "@/lib/story-palette";
+import { stackedLayout } from "@/lib/story";
 import type { Layout, Part } from "@/lib/story";
 import type { KitId } from "@/lib/story-kit";
 import type { PinPhoto } from "@/lib/pin-photo";
@@ -128,7 +129,9 @@ const LANDSCAPE = 1.3;
  *
  * Nothing is drawn to this height: a band is as tall as its own words. This is only the
  * box the video crops its text layers to, so it has to clear the longest name the catalog
- * can produce, which is four lines of Fredoka over three lines of detail.
+ * can produce, which is four lines of Fredoka over the wordmark. It held three lines of
+ * detail too until the band stopped carrying a sentence, so it now has headroom; the
+ * value stays, because shrinking it only buys ffmpeg a smaller crop and risks clipping.
  */
 const BAND_BOUND = 0.68;
 
@@ -217,7 +220,7 @@ export async function storyImage(
 
   const shown = (p: Part) => (part && part !== p ? 0 : 1);
   const paint = shown("wash") === 1;
-  const stacked = layout === "panel" || layout === "frame";
+  const stacked = stackedLayout(layout);
   /* The ribbon rides the layer it belongs to. Under the words on a full-bleed card it is
      part of them, so an animated story brings it in with the last line rather than leaving
      a bare rule over the design for the half second before any words arrive. On `panel` it
@@ -348,7 +351,7 @@ export async function storyImage(
             display: "flex",
             fontFamily: "Poppins",
             // A sentence, not a label: smaller and lighter than the name so the two read
-            // in order, and in the body colour, which holds up over a photo on `edge`
+            // in order, and in the body color, which holds up over a photo on `edge`
             // where the soft palette tone measured close to its background.
             fontSize: tx(28),
             lineHeight: 1.35,
