@@ -5,12 +5,14 @@ import { captionLine } from "@/lib/caption";
 import { deriveOccasions, deriveProductType, occasionLabel, primaryTheme } from "@/lib/facets";
 import { getAllListings } from "@/lib/shop";
 import { shopToday, toISODate } from "@/lib/shop-time";
+import { designLine } from "@/lib/design-line";
 import { listingName, listingSlug } from "@/lib/slug";
 import {
   LAYOUTS,
   MAX_ARRIVALS,
   MAX_SHOTS,
   STORY_FORMATS,
+  fullBleed,
   TIKTOK_TITLE_MAX,
   clampCaption,
   platforms,
@@ -519,6 +521,24 @@ describe("storyCards", () => {
         if (version.lines[0]) {
           expect(version.lines[0]).not.toMatch(/[$£€]\s?\d|\d+\.\d\d/);
         }
+
+        // A band sets its words on the artwork, so it carries the name and nothing under it.
+        if (fullBleed(version.layout)) {
+          expect(
+            version.lines,
+            `${card.id} sets a sentence on the artwork in a ${version.layout} band`,
+          ).toEqual([]);
+        }
+      }
+
+      /* Per card, not per shop: a rotation that opened on two bands would leave every
+         wrapping paper design with no sentence anywhere while the mockup cards, which are
+         stacked throughout, kept a shop-wide count comfortably above zero. */
+      if (listing && designLine(listing)) {
+        expect(
+          card.versions.some((v) => v.lines.length === 1),
+          `${card.id} has a sentence to print and no version that prints it`,
+        ).toBe(true);
       }
     }
   });
@@ -751,7 +771,7 @@ describe("scene plates on story cards", () => {
 describe("animatable, on a plated version", () => {
   it("offers no video for a version set on a plate", async () => {
     const [card] = await storyCards(DECEMBER);
-    const n = card.versions.findIndex((v) => v.layout === "banner" || v.layout === "edge");
+    const n = card.versions.findIndex((v) => fullBleed(v.layout));
     expect(n).toBeGreaterThanOrEqual(0);
     expect(animatable(card, n)).toBe(true);
 

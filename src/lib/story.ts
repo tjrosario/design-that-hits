@@ -62,12 +62,23 @@ export type Layout = (typeof LAYOUTS)[number];
 
 /** The two that give the photo its own area, so nothing is ever drawn over the design. */
 const STACKED_LAYOUTS = ["panel", "frame"] as const;
+export type StackedLayout = (typeof STACKED_LAYOUTS)[number];
+
+/** Narrows to those two, so the renderer's records keyed on them can be indexed by layout. */
+export function stackedLayout(layout: Layout): layout is StackedLayout {
+  return (STACKED_LAYOUTS as readonly Layout[]).includes(layout);
+}
+
+/** The layouts that set their words straight on the artwork, with no panel of their own. */
+export function fullBleed(layout: Layout): boolean {
+  return !stackedLayout(layout);
+}
 
 /** The separately drawn layers of an animated story, matching the video's filter inputs. */
 export type Part = "wash" | "eyebrow" | "title" | "details";
 
 /** Part of every image's version hash. Bump it whenever the drawing changes, so caches refresh. */
-export const STORY_DESIGN = "s14";
+export const STORY_DESIGN = "s15";
 
 export const platforms = ["tiktok", "instagram"] as const;
 export type Platform = (typeof platforms)[number];
@@ -266,12 +277,21 @@ export function storyLink(listing: Listing, platform: Platform): string {
 }
 
 /**
- * The one line under the design's name.
+ * The one line under the design's name, on the layouts that have room for it.
  *
  * Empty for a listing whose description holds no sentence that stands alone on a card.
  * The card then prints its name and its domain, which is still a complete card.
+ *
+ * Also empty on a full-bleed layout, where the words sit straight on the artwork. The
+ * sentences `designLine` returns run 121 characters at the median and 150 at the cap, so
+ * on a band they wrap to three lines of Poppins under a name that can take four. That is
+ * a paragraph over the hero, and only 45% of listings yield a sentence at all, so it
+ * arrived on about half the cards and left the other half composed differently. The copy
+ * still reaches the reader: `panel` and `frame` print it on a canvas of its own, and the
+ * caption carries a looser cut of the same sentence on every card.
  */
-function detailLines(listing: Listing): string[] {
+function detailLines(listing: Listing, layout: Layout): string[] {
+  if (fullBleed(layout)) return [];
   const line = designLine(listing);
   return line ? [line] : [];
 }
@@ -395,11 +415,13 @@ function versionsFor(
     posted.add(scene);
     const plate = repeats ? (plates[used++] ?? null) : null;
 
+    const layout = rotation[i % rotation.length];
+
     return {
       eyebrow: eyebrowFor(listing, angle, occasion),
       title: clampName(listingName(listing)),
-      lines: detailLines(listing),
-      layout: rotation[i % rotation.length],
+      lines: detailLines(listing, layout),
+      layout,
       palette,
       captions: captionsFor(listing, angle, occasion),
       photo: scenes[i]?.photo ?? photos[0],
@@ -611,7 +633,7 @@ export function animatable(card: StoryCard, version: number): boolean {
      is the design's Etsy photographs, so offering both would post the composited scene as
      the PNG and the original mockups as the MP4 for one and the same version. */
   if (!v || v.plate) return false;
-  return v.layout === "banner" || v.layout === "edge";
+  return fullBleed(v.layout);
 }
 
 /** Bumped whenever the motion changes, so a cached video re-renders. */

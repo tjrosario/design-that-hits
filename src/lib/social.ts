@@ -18,9 +18,10 @@ export const SOCIAL_PROFILES = [
   { label: "Pinterest", url: "https://www.pinterest.com/designthathits/" },
   { label: "Instagram", url: "https://www.instagram.com/designthathits" },
   { label: "TikTok", url: "https://www.tiktok.com/@design.that.hits" },
-  // www because the bare domain 301s to it. The handle form is the one the footer links,
-  // which keeps the claim and the rendered link identical.
-  { label: "YouTube", url: "https://www.youtube.com/@designthathits" },
+  // The channel-id form, because YouTube serves `<link rel="canonical">` pointing at it
+  // from the handle URL as well as from this one. A handle is also renameable, where the
+  // id is not. The footer links the same URL, so the claim and the rendered link match.
+  { label: "YouTube", url: "https://www.youtube.com/channel/UCHo3E7R75h1XM8zJpAqx0BA" },
 ] as const satisfies readonly SocialProfile[];
 
 /** The labels above, so the footer's mark for each profile is checked when the site builds. */

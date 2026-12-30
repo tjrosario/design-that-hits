@@ -21,9 +21,10 @@ import type { Listing } from "@/types/etsy";
 /**
  * The longest line a card can hold.
  *
- * Three lines of prose under a name that can itself run to four. The band grows to hold
- * them, so the cost of a longer line is the photo it covers, not a clipped sentence. Past
- * this it either crowds the name or reads as a paragraph, which a story card is not for.
+ * Three lines of prose under a name that can itself run to four. Only the stacked layouts
+ * print it, and their column grows to hold it, so the cost of a longer line is the photo's
+ * own share of the card, not a clipped sentence. Past this it either crowds the name or
+ * reads as a paragraph, which a story card is not for.
  */
 const MAX_CHARS = 150;
 

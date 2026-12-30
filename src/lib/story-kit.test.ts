@@ -7,7 +7,7 @@ import {
   ribbonThickness,
   storyImage,
 } from "@/lib/story-image";
-import { LAYOUTS, STORY_FORMATS, type Layout, type Part } from "@/lib/story";
+import { LAYOUTS, STORY_FORMATS, fullBleed, type Layout, type Part } from "@/lib/story";
 import { KIT_IDS, kitFor, ribbonFor } from "@/lib/story-kit";
 import { STORY_PALETTES, STORY_TEXT } from "@/lib/story-palette";
 
@@ -119,8 +119,9 @@ describe("ribbon geometry", () => {
 
 /*
   The band is as tall as its own words, so where it lands can only be found by drawing it.
-  The copy here is the longest the catalog actually emits, because band height is driven by
-  the detail line far more than by the name, and a short one leaves the guards slack.
+  The copy here is the longest the catalog actually emits. On a stacked layout that is the
+  name over the detail line, which drives the column height more than the name does; on a
+  band it is the name alone, since `detailLines` prints no sentence there.
 */
 describe("the band, as drawn", () => {
   const { width, height } = STORY_FORMATS.story;
@@ -131,10 +132,10 @@ describe("the band, as drawn", () => {
      further down, where an empty wash is the thing asserted rather than the thing skipped. */
   const TEXT_PARTS: Part[] = ["eyebrow", "title", "details"];
   /*
-    The pair that drives the band highest, found by rendering the catalog's 30 longest
+    The pair that drives the column highest, found by rendering the catalog's 30 longest
     names: it is how a name WRAPS that matters, not how long it is, and this one reaches
     four lines where longer names reach three. The detail line is the longest `designLine`
-    emits, and it wraps to three.
+    emits, and it wraps to three on a stacked card, which is the only place it is printed.
   */
   const TITLE = "Vintage Toy Shop Christmas Wrapping Paper - Retro Holiday Gift\u2026";
   const DETAIL =
@@ -227,7 +228,9 @@ describe("the band, as drawn", () => {
       {
         eyebrow: "New in the shop",
         title: opts.title ?? TITLE,
-        lines: [opts.detail ?? DETAIL],
+        /* Mirrors `detailLines`: a band prints no sentence, so a guard that renders one
+           measures a card the shop cannot emit and leaves the real band unguarded. */
+        lines: fullBleed(layout) ? [] : [opts.detail ?? DETAIL],
         photo: opts.photo ?? null,
       },
       { ...frame, palette: "christmas", layout, headers: {}, part }
