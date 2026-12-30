@@ -13,6 +13,8 @@
 
 import { scenePlan } from "@/lib/scene";
 import { signatureOf } from "@/lib/scene-data";
+import { SCENE_PLATES, platePlan } from "@/lib/scene-plate";
+import { PATTERNED } from "@/lib/pattern-data";
 import { etsyImageId } from "@/lib/images";
 import { newArrivals } from "@/lib/arrivals";
 import { captionLines, type Angle } from "@/lib/caption";
@@ -100,6 +102,14 @@ export interface StoryVersion {
   photo: string;
   /** The scene group this version was logged under, so a run can be checked by eye. */
   scene: string;
+  /**
+   * The scene plate this version is composited onto, or null to post `photo` as shot.
+   *
+   * Set only where the catalog repeats itself. A photograph of the paper beats a
+   * composite of it, so the seller's own shots are used while they stay distinct; a plate
+   * takes over at the point where the next version would post the same look again.
+   */
+  plate: string | null;
 }
 
 export interface StoryCard {
@@ -335,7 +345,7 @@ function versionsFor(
   photos: string[]
 ): StoryVersion[] {
   const start = seed(listingSlug(listing));
-  // A design for a holiday the kits know is drawn in that holiday's colours whatever the
+  // A design for a holiday the kits know is drawn in that holiday's colors whatever the
   // calendar says, so a Christmas card never goes out wearing the fall accent.
   const palette = kitIdFor(listing, occasion, today);
 
@@ -354,16 +364,44 @@ function versionsFor(
      as the product inside the first second. */
   const scenes = scenePlan(photos, angles.length, signatureOf);
 
-  return angles.map((angle, i) => ({
-    eyebrow: eyebrowFor(listing, angle, occasion),
-    title: clampName(listingName(listing)),
-    lines: detailLines(listing),
-    layout: rotation[i % rotation.length],
-    palette,
-    captions: captionsFor(listing, angle, occasion),
-    photo: scenes[i]?.photo ?? photos[0],
-    scene: scenes[i]?.scene ?? "unmeasured",
-  }));
+  /*
+    Plates in rotation order, offset per listing so neighboring designs do not open on the
+    same scene type. Only the versions that need one consume from this, so the count is
+    what the catalog failed to cover rather than one a version.
+
+    A design with no pattern swatch gets none at all: there would be nothing to paint the
+    plate's surfaces with, and the alternative of cropping a mockup photograph brings that
+    photograph's props and lighting into every repeat.
+  */
+  const plates = PATTERNED.has(listingSlug(listing))
+    ? platePlan(angles.length, SCENE_PLATES[start % SCENE_PLATES.length])
+    : [];
+  const posted = new Set<string>();
+  let used = 0;
+
+  return angles.map((angle, i) => {
+    /*
+      A repeat is the case a plate exists for. `scenePlan` falls back to catalog order once
+      it runs out of distinct measured frames, so a listing shot in two settings gives its
+      third version a look one of the first two already posted.
+    */
+    const scene = scenes[i]?.scene ?? "unmeasured";
+    const repeats = i > 0 && posted.has(scene);
+    posted.add(scene);
+    const plate = repeats ? (plates[used++] ?? null) : null;
+
+    return {
+      eyebrow: eyebrowFor(listing, angle, occasion),
+      title: clampName(listingName(listing)),
+      lines: detailLines(listing),
+      layout: rotation[i % rotation.length],
+      palette,
+      captions: captionsFor(listing, angle, occasion),
+      photo: scenes[i]?.photo ?? photos[0],
+      scene: plate ? plate.type : scene,
+      plate: plate?.id ?? null,
+    };
+  });
 }
 
 /**
@@ -537,6 +575,9 @@ export function storyVersion(card: StoryCard, version: number, format: StoryForm
        frame, so hashing the card's would give two versions one URL and serve whichever
        rendered first from a year-long immutable cache. */
     v.photo,
+    /* The frame is the plate plus the photograph composited onto it, so a version that
+       changes plates is a different image behind the same year-long immutable cache. */
+    v.plate ?? "as-shot",
     v.palette,
     /* Both, not just the accent: the canvas is most of the card's pixels now, and a
        canvas-only edit would otherwise serve from a year-long immutable cache. */

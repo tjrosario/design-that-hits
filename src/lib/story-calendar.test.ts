@@ -167,6 +167,7 @@ describe("postingCalendar, on a pool of a known size", () => {
       captions: {} as StoryCard["versions"][number]["captions"],
       photo: `${id}.jpg`,
       scene: "mid-even",
+      plate: null,
     })),
   });
 

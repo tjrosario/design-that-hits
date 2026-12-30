@@ -17,7 +17,15 @@ const nextConfig = {
   */
   outputFileTracingIncludes: {
     "/designs/[slug]/pin-image": ["./src/assets/fonts/**"],
-    "/studio/stories/image": ["./src/assets/fonts/**"],
+    /*
+      The story route also reads a scene plate and a pattern swatch to composite, by the
+      same fs read the fonts use, so neither is an import anything traces on its own.
+    */
+    "/studio/stories/image": [
+      "./src/assets/fonts/**",
+      "./src/assets/plates/**",
+      "./src/assets/patterns/**",
+    ],
     /*
       The video route draws its four layers with the same fonts, and shells out to the
       static ffmpeg from the optional dependency. Neither is an import, so nothing traces
@@ -40,7 +48,7 @@ const nextConfig = {
     /*
       AVIF first, WebP second. Next's default is WebP alone, and it serves the first
       format the browser accepts, so this costs nothing for browsers without AVIF. On a
-      catalogue of 366 product photos where the image is the product, the 20-30% AVIF
+      catalog of 366 product photos where the image is the product, the 20-30% AVIF
       saves over WebP is the single biggest lever on page weight. Encoding is slower on
       the first request for a given size, then cached.
     */

@@ -9,13 +9,21 @@
  * The variety was already in the catalog, sitting at indices the card never reached.
  *
  * Scenes are chosen here, never drawn. The printed artwork is the product, so the one
- * guarantee worth more than any scene is that nothing ever redraws it: picking among
- * photographs that exist keeps that absolutely, where compositing art onto a made-up
- * backdrop only keeps it approximately.
+ * guarantee worth more than any scene is that nothing ever redraws it, and picking among
+ * photographs that exist keeps that absolutely.
  *
  * What this cannot do is invent coverage. A listing holds the scenes it was shot in, which
  * is usually two or three distinct ones and not twelve, so `sceneCoverage` reports the gap
  * rather than hiding it behind a rotation that quietly repeats.
+ *
+ * `scene-plate.ts` fills that gap for designs that can afford it, and it is worth being
+ * exact about the line between them. This file's objection was to compositing, on the
+ * grounds that it keeps the artwork guarantee only approximately. That holds when the art
+ * is cropped out of a mockup photograph, which carries that photograph's props and
+ * lighting into every repeat. It does not hold when the art is the file the paper was
+ * printed from: the backdrop is staged, the print on it is not redrawn, and the model that
+ * made the backdrop never saw the design. So a plated scene needs a supplied swatch and a
+ * design without one still posts only photographs that exist.
  */
 
 import { rotate, type RotationKeys } from "@/lib/rotation";

@@ -7,8 +7,13 @@
  * fetch and a megabyte of PNG, which is the same reasoning the pin-image route carries.
  */
 
+import sharp from "sharp";
+
 import { fullSizeImageUrl } from "@/lib/images";
-import { PinPhotoError, fetchPinPhoto } from "@/lib/pin-photo";
+import { PinPhotoError, fetchPinPhoto, type PinPhoto } from "@/lib/pin-photo";
+import { compositePlate } from "@/lib/plate-composite";
+import { patternArt, plateFile } from "@/lib/plate-assets";
+import { scenePlate, type ScenePlate } from "@/lib/scene-plate";
 import { STORY_FORMATS, storyCards, storyVersion, type StoryFormat } from "@/lib/story";
 import { storyImage } from "@/lib/story-image";
 
@@ -30,6 +35,34 @@ function fail(body: string, status: number) {
   return new Response(body, { status, headers: { "Cache-Control": CACHE_FAIL } });
 }
 
+/**
+ * The design's pattern painted onto a scene plate, as bytes satori can draw.
+ *
+ * Both reads are local, so this costs no network: the plate ships with the build and the
+ * swatch is the design's own art file. The composite runs about four seconds at story
+ * size, which the immutable cache above pays for once per card, version and plate.
+ */
+async function platedPhoto(plate: ScenePlate, slug: string): Promise<PinPhoto> {
+  let composite;
+  try {
+    const [plateBytes, artBytes] = await Promise.all([plateFile(plate), patternArt(slug)]);
+    composite = await compositePlate(plateBytes, artBytes);
+  } catch (cause) {
+    // Reported as a photo failure so the route's existing 502 covers it, never a blank.
+    throw new PinPhotoError(`compositing ${slug} onto ${plate.id} failed`, { cause });
+  }
+  const jpeg = await sharp(composite.data, {
+    raw: { width: composite.width, height: composite.height, channels: 3 },
+  })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  return {
+    dataUrl: `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+    width: composite.width,
+    height: composite.height,
+  };
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const params = url.searchParams;
@@ -46,9 +79,13 @@ export async function GET(request: Request) {
   // Only the exact URL the page links to is served, so query variations cannot each force a render.
   if (url.search !== `?id=${card.id}&n=${n + 1}&format=${format}&v=${v}`) return fail("Not found", 404);
 
+  const plate = card.versions[n].plate ? scenePlate(card.versions[n].plate!) : null;
+
   let photo;
   try {
-    photo = await fetchPinPhoto(fullSizeImageUrl(card.versions[n].photo));
+    photo = plate
+      ? await platedPhoto(plate, card.id)
+      : await fetchPinPhoto(fullSizeImageUrl(card.versions[n].photo));
   } catch (error) {
     if (!(error instanceof PinPhotoError)) throw error;
     /*

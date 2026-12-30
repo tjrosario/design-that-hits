@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PATTERNED } from "@/lib/pattern-data";
 import { NEW_ARRIVALS_DAYS, newArrivals } from "@/lib/arrivals";
 import { captionLine } from "@/lib/caption";
 import { deriveOccasions, deriveProductType, occasionLabel, primaryTheme } from "@/lib/facets";
@@ -602,6 +603,27 @@ describe("storyVersion", () => {
     expect(storyVersion(edited, 0, "story")).not.toBe(before);
   });
 
+  it("changes when the version moves onto a scene plate, so the frame re-renders", async () => {
+    const [card] = await storyCards(DECEMBER);
+    const before = storyVersion(card, 0, "story");
+    const plated = {
+      ...card,
+      versions: card.versions.map((v, i) => (i === 0 ? { ...v, plate: "roll-lineup-1" } : v)),
+    };
+    expect(storyVersion(plated, 0, "story")).not.toBe(before);
+  });
+
+  it("differs between two plates, so swapping the scene cannot serve the cached frame", async () => {
+    const [card] = await storyCards(DECEMBER);
+    const on = (plate: string) => ({
+      ...card,
+      versions: card.versions.map((v, i) => (i === 0 ? { ...v, plate } : v)),
+    });
+    expect(storyVersion(on("roll-lineup-1"), 0, "story")).not.toBe(
+      storyVersion(on("shelfie-2"), 0, "story")
+    );
+  });
+
   it("changes when the version's photo changes, so a relinked design re-renders", async () => {
     const [card] = await storyCards(DECEMBER);
     const before = storyVersion(card, 0, "square");
@@ -696,5 +718,27 @@ describe("scenes per version", () => {
     const cards = await storyCards(DECEMBER);
     const card = cards.find((c) => c.photos.length > 2 && c.versions.length > 1)!;
     expect(videoVersion(card, 1)).not.toBe(videoVersion(card, 0));
+  });
+});
+
+/*
+  Plates are opt-in per design, by a swatch file in src/assets/patterns. Until one is
+  committed the whole feature has to be inert: a design with no swatch has nothing to
+  paint a plate's surfaces with, and posting its photographs is what it did before.
+*/
+describe("scene plates on story cards", () => {
+  it("leaves every version unplated while no design has a pattern swatch", async () => {
+    const cards = await storyCards(DECEMBER);
+    const plated = cards.flatMap((c) => c.versions).filter((v) => v.plate !== null);
+    expect(`${PATTERNED.size} swatches, ${plated.length} plated`).toBe(
+      `${PATTERNED.size} swatches, 0 plated`
+    );
+  });
+
+  it("still gives every version a real photograph to post", async () => {
+    const cards = await storyCards(DECEMBER);
+    for (const version of cards.flatMap((c) => c.versions)) {
+      expect(version.photo).toMatch(/^https?:\/\//);
+    }
   });
 });
