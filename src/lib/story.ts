@@ -13,6 +13,8 @@
 
 import { scenePlan } from "@/lib/scene";
 import { signatureOf } from "@/lib/scene-data";
+import { SCENE_PLATES, platePlan } from "@/lib/scene-plate";
+import { PATTERNED } from "@/lib/pattern-data";
 import { etsyImageId } from "@/lib/images";
 import { newArrivals } from "@/lib/arrivals";
 import { captionLines, type Angle } from "@/lib/caption";
@@ -65,7 +67,7 @@ const STACKED_LAYOUTS = ["panel", "frame"] as const;
 export type Part = "wash" | "eyebrow" | "title" | "details";
 
 /** Part of every image's version hash. Bump it whenever the drawing changes, so caches refresh. */
-export const STORY_DESIGN = "s13";
+export const STORY_DESIGN = "s14";
 
 export const platforms = ["tiktok", "instagram"] as const;
 export type Platform = (typeof platforms)[number];
@@ -98,8 +100,21 @@ export interface StoryVersion {
    * times and the feed read as one template repeated.
    */
   photo: string;
-  /** The scene group this version was logged under, so a run can be checked by eye. */
+  /**
+   * What this version was logged under, so a run can be checked by eye.
+   *
+   * A measured tonal band like `mid-even` for a photograph, or the scene type like
+   * `roll-lineup` when the version is plated, where the type is known by construction.
+   */
   scene: string;
+  /**
+   * The scene plate this version is composited onto, or null to post `photo` as shot.
+   *
+   * Set only where the catalog repeats itself. A photograph of the paper beats a
+   * composite of it, so the seller's own shots are used while they stay distinct; a plate
+   * takes over at the point where the next version would post the same look again.
+   */
+  plate: string | null;
 }
 
 export interface StoryCard {
@@ -335,7 +350,7 @@ function versionsFor(
   photos: string[]
 ): StoryVersion[] {
   const start = seed(listingSlug(listing));
-  // A design for a holiday the kits know is drawn in that holiday's colours whatever the
+  // A design for a holiday the kits know is drawn in that holiday's colors whatever the
   // calendar says, so a Christmas card never goes out wearing the fall accent.
   const palette = kitIdFor(listing, occasion, today);
 
@@ -354,16 +369,44 @@ function versionsFor(
      as the product inside the first second. */
   const scenes = scenePlan(photos, angles.length, signatureOf);
 
-  return angles.map((angle, i) => ({
-    eyebrow: eyebrowFor(listing, angle, occasion),
-    title: clampName(listingName(listing)),
-    lines: detailLines(listing),
-    layout: rotation[i % rotation.length],
-    palette,
-    captions: captionsFor(listing, angle, occasion),
-    photo: scenes[i]?.photo ?? photos[0],
-    scene: scenes[i]?.scene ?? "unmeasured",
-  }));
+  /*
+    Plates in rotation order, offset per listing so neighboring designs do not open on the
+    same scene type. Only the versions that need one consume from this, so the count is
+    what the catalog failed to cover rather than one a version.
+
+    A design with no pattern swatch gets none at all: there would be nothing to paint the
+    plate's surfaces with, and the alternative of cropping a mockup photograph brings that
+    photograph's props and lighting into every repeat.
+  */
+  const plates = PATTERNED.has(listingSlug(listing))
+    ? platePlan(angles.length, SCENE_PLATES[start % SCENE_PLATES.length])
+    : [];
+  const posted = new Set<string>();
+  let used = 0;
+
+  return angles.map((angle, i) => {
+    /*
+      A repeat is the case a plate exists for. `scenePlan` falls back to catalog order once
+      it runs out of distinct measured frames, so a listing shot in two settings gives its
+      third version a look one of the first two already posted.
+    */
+    const scene = scenes[i]?.scene ?? "unmeasured";
+    const repeats = i > 0 && posted.has(scene);
+    posted.add(scene);
+    const plate = repeats ? (plates[used++] ?? null) : null;
+
+    return {
+      eyebrow: eyebrowFor(listing, angle, occasion),
+      title: clampName(listingName(listing)),
+      lines: detailLines(listing),
+      layout: rotation[i % rotation.length],
+      palette,
+      captions: captionsFor(listing, angle, occasion),
+      photo: scenes[i]?.photo ?? photos[0],
+      scene: plate ? plate.type : scene,
+      plate: plate?.id ?? null,
+    };
+  });
 }
 
 /**
@@ -537,6 +580,9 @@ export function storyVersion(card: StoryCard, version: number, format: StoryForm
        frame, so hashing the card's would give two versions one URL and serve whichever
        rendered first from a year-long immutable cache. */
     v.photo,
+    /* The frame is the plate plus the photograph composited onto it, so a version that
+       changes plates is a different image behind the same year-long immutable cache. */
+    v.plate ?? "as-shot",
     v.palette,
     /* Both, not just the accent: the canvas is most of the card's pixels now, and a
        canvas-only edit would otherwise serve from a year-long immutable cache. */
@@ -560,8 +606,12 @@ export function storyVersion(card: StoryCard, version: number, format: StoryForm
  * the page's own bundle.
  */
 export function animatable(card: StoryCard, version: number): boolean {
-  const layout = card.versions[version]?.layout;
-  return layout === "banner" || layout === "edge";
+  const v = card.versions[version];
+  /* A plated version is a still only. The video route animates `shotsForVersion`, which
+     is the design's Etsy photographs, so offering both would post the composited scene as
+     the PNG and the original mockups as the MP4 for one and the same version. */
+  if (!v || v.plate) return false;
+  return v.layout === "banner" || v.layout === "edge";
 }
 
 /** Bumped whenever the motion changes, so a cached video re-renders. */
