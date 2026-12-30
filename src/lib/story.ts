@@ -633,7 +633,7 @@ export function animatable(card: StoryCard, version: number): boolean {
      is the design's Etsy photographs, so offering both would post the composited scene as
      the PNG and the original mockups as the MP4 for one and the same version. */
   if (!v || v.plate) return false;
-  return v.layout === "banner" || v.layout === "edge";
+  return fullBleed(v.layout);
 }
 
 /** Bumped whenever the motion changes, so a cached video re-renders. */

@@ -114,7 +114,7 @@ describe("designLine", () => {
         const line = designLine(l);
         if (!line) continue;
         found++;
-        // A card has room for three lines of prose, and not a character more.
+        // A stacked card has room for three lines of prose, and not a character more.
         expect(line.length, line).toBeLessThanOrEqual(150);
         // A whole sentence, so a card never shows one that was cut off mid-clause.
         expect(line, line).toMatch(/[.!?]$/);

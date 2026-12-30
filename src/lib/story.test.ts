@@ -5,6 +5,7 @@ import { captionLine } from "@/lib/caption";
 import { deriveOccasions, deriveProductType, occasionLabel, primaryTheme } from "@/lib/facets";
 import { getAllListings } from "@/lib/shop";
 import { shopToday, toISODate } from "@/lib/shop-time";
+import { designLine } from "@/lib/design-line";
 import { listingName, listingSlug } from "@/lib/slug";
 import {
   LAYOUTS,
@@ -506,9 +507,6 @@ describe("storyCards", () => {
   it("names the design, with no product type doubled into the panel", async () => {
     const listings = await getAllListings();
     const cards = await storyCards(DECEMBER);
-    /* The sentence has to survive somewhere, or dropping it from the band quietly drops
-       it from the whole shop and every assertion below still holds. */
-    let onStacked = 0;
     for (const card of cards) {
       const listing = listings.find((l) => listingName(l) === card.title);
       expect(listing, `no listing behind ${card.id}`).toBeTruthy();
@@ -530,12 +528,19 @@ describe("storyCards", () => {
             version.lines,
             `${card.id} sets a sentence on the artwork in a ${version.layout} band`,
           ).toEqual([]);
-        } else if (version.lines[0]) {
-          onStacked++;
         }
       }
+
+      /* Per card, not per shop: a rotation that opened on two bands would leave every
+         wrapping paper design with no sentence anywhere while the mockup cards, which are
+         stacked throughout, kept a shop-wide count comfortably above zero. */
+      if (listing && designLine(listing)) {
+        expect(
+          card.versions.some((v) => v.lines.length === 1),
+          `${card.id} has a sentence to print and no version that prints it`,
+        ).toBe(true);
+      }
     }
-    expect(onStacked, "no stacked card anywhere carries a sentence").toBeGreaterThan(0);
   });
 });
 
@@ -766,7 +771,7 @@ describe("scene plates on story cards", () => {
 describe("animatable, on a plated version", () => {
   it("offers no video for a version set on a plate", async () => {
     const [card] = await storyCards(DECEMBER);
-    const n = card.versions.findIndex((v) => v.layout === "banner" || v.layout === "edge");
+    const n = card.versions.findIndex((v) => fullBleed(v.layout));
     expect(n).toBeGreaterThanOrEqual(0);
     expect(animatable(card, n)).toBe(true);
 

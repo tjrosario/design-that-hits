@@ -144,7 +144,7 @@ const BAND_BOUND = 0.68;
  * longest name there is and holds them inside it.
  */
 export function bandBox(layout: Layout, width: number, height: number) {
-  if (layout === "panel" || layout === "frame") return null;
+  if (stackedLayout(layout)) return null;
   const box = Math.min(height, Math.round(height * BAND_BOUND));
   return { height: box, top: height - box };
 }
