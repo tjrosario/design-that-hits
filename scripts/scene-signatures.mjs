@@ -161,7 +161,7 @@ async function main() {
     .sort()
     .map((key) => `  ${JSON.stringify(key)}: ${JSON.stringify(out[key])}`);
   await writeFile(OUT, `{\n${lines.join(",\n")}\n}\n`);
-  console.log(`measured ${done - failed}, failed ${failed}, ${Object.keys(sorted).length} total -> ${path.relative(ROOT, OUT)}`);
+  console.log(`measured ${done - failed}, failed ${failed}, ${lines.length} total -> ${path.relative(ROOT, OUT)}`);
 }
 
 main().catch((error) => {
